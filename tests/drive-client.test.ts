@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { listImages, fetchImageBlob } from '../src/core/drive-client'
+import { listImages, fetchImageBlob, extractDriveErrorMessage } from '../src/core/drive-client'
 import type { DriveFile } from '../src/shared/types'
 
 function jsonResponse(body: unknown) {
@@ -139,5 +139,38 @@ describe('fetchImageBlob', () => {
 
     expect(result).toBe(blob)
     expect(fetchMock.mock.calls[1]![0]).toBe('https://drive.google.com/thumbnail?id=a&sz=w1024')
+  })
+})
+
+describe('extractDriveErrorMessage', () => {
+  it('bóc lấy câu thông báo từ lỗi JSON của Drive', () => {
+    const body = JSON.stringify({
+      error: {
+        code: 403,
+        message: 'Google Drive API has not been used in project 299039528219 before or it is disabled.',
+        errors: [{ message: 'dài dòng', domain: 'usageLimits' }],
+        status: 'PERMISSION_DENIED',
+        details: [{ '@type': 'x', metadata: { service: 'drive.googleapis.com' } }],
+      },
+    })
+    expect(extractDriveErrorMessage(body)).toBe(
+      'Google Drive API has not been used in project 299039528219 before or it is disabled.',
+    )
+  })
+
+  it('xử lý được dạng error là chuỗi', () => {
+    expect(extractDriveErrorMessage('{"error":"invalid_token"}')).toBe('invalid_token')
+  })
+
+  it('giữ nguyên văn khi không phải JSON', () => {
+    expect(extractDriveErrorMessage('Service Unavailable')).toBe('Service Unavailable')
+  })
+
+  it('không trả về chuỗi rỗng khi phản hồi rỗng', () => {
+    expect(extractDriveErrorMessage('')).toBe('không rõ nguyên nhân')
+  })
+
+  it('giữ nguyên văn khi JSON không có trường error', () => {
+    expect(extractDriveErrorMessage('{"foo":1}')).toBe('{"foo":1}')
   })
 })

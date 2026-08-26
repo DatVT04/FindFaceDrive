@@ -17,6 +17,26 @@ export class DriveError extends Error {
 }
 
 /**
+ * Drive trả lỗi dưới dạng JSON lồng nhiều tầng, dài cả chục dòng. Dội nguyên
+ * văn lên giao diện thì người dùng không đọc nổi, nên bóc lấy đúng câu thông
+ * báo. Giữ nguyên văn nếu không phải JSON — thà dài còn hơn mất thông tin.
+ */
+export function extractDriveErrorMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } | string }
+    if (typeof parsed.error === 'string') return parsed.error
+    if (parsed.error?.message) return parsed.error.message
+  } catch {
+    // Không phải JSON.
+  }
+  return body.trim() || 'không rõ nguyên nhân'
+}
+
+async function driveError(res: Response): Promise<DriveError> {
+  return new DriveError(res.status, extractDriveErrorMessage(await res.text()))
+}
+
+/**
  * Liệt kê ảnh trong folder. Trả về async iterable để tầng quét bắt đầu xử lý
  * ngay từ trang đầu thay vì chờ liệt kê xong cả nghìn file.
  */
@@ -40,7 +60,7 @@ export async function* listImages(
     const res = await fetch(`${API}?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
-    if (!res.ok) throw new DriveError(res.status, await res.text())
+    if (!res.ok) throw await driveError(res)
 
     const body = (await res.json()) as {
       nextPageToken?: string
@@ -90,6 +110,6 @@ export async function fetchOriginal(
   const res = await fetch(originalMediaUrl(fileId), {
     headers: { Authorization: `Bearer ${token}` },
   })
-  if (!res.ok) throw new DriveError(res.status, await res.text())
+  if (!res.ok) throw await driveError(res)
   return res.blob()
 }
