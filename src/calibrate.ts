@@ -1,5 +1,5 @@
 import { initEngine, detectAndEmbed } from './engine/engine'
-import { buildQuery, cosine } from './core/matcher'
+import { buildQuery, cosine, labelFromPath } from './core/matcher'
 import type { DetectedFace } from './shared/types'
 
 /** Hoạt động cả khi mở như trang của extension lẫn khi phục vụ qua http. */
@@ -249,7 +249,7 @@ $('calib-input').addEventListener('change', async (e) => {
     const scores: Score[] = []
     let noFace = 0
     for (const f of testFiles) {
-      const label = f.name.split('_')[0]!
+      const label = labelFromPath(f.webkitRelativePath)
       const bitmap = await createImageBitmap(f)
       const faces = await detectAndEmbed(bitmap)
       bitmap.close()

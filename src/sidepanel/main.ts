@@ -4,6 +4,7 @@ import { listImages, fetchImageBlob } from '../core/drive-client'
 import { buildQuery, rank, DEFAULT_THRESHOLD } from '../core/matcher'
 import { scanFolder } from '../core/scanner'
 import { downloadAsZip } from '../core/zip'
+import { computeCoverage, explain, summarize } from './ui/coverage'
 import { createScanPanel } from './ui/scan-panel'
 import { createSamplePicker, cropFaceToDataUrl } from './ui/sample-picker'
 import { createResultsGrid } from './ui/results-grid'
@@ -19,6 +20,9 @@ const samplePicker = createSamplePicker(document)
 const resultsGrid = createResultsGrid(document)
 const errorEl = document.getElementById('error') as HTMLElement
 const sampleSection = document.getElementById('sample-section') as HTMLElement
+const coverageSection = document.getElementById('coverage-section') as HTMLElement
+const coverageSummary = document.getElementById('coverage-summary') as HTMLElement
+const coverageDetail = document.getElementById('coverage-detail') as HTMLElement
 
 let cache: PhotoCache
 let folderId: string | null = null
@@ -144,6 +148,7 @@ async function runScan(): Promise<void> {
 
     records = await cache.getByFolder(folderId)
     sampleSection.hidden = false
+    refreshCoverage()
   } catch (err) {
     showError(`Quét thất bại: ${describe(err)}`)
   } finally {
@@ -270,6 +275,7 @@ async function setFolder(found: { id: string; label: string } | null): Promise<v
   if (!folderId) {
     scanPanel.setFolderLabel('Chưa mở folder nào trên Drive')
     sampleSection.hidden = true
+    coverageSection.hidden = true
     records = []
     return
   }
@@ -277,6 +283,7 @@ async function setFolder(found: { id: string; label: string } | null): Promise<v
   scanPanel.setFolderLabel(found!.label)
   records = await cache.getByFolder(folderId)
   sampleSection.hidden = records.length === 0
+  refreshCoverage()
 
   // Chỉ hiện thanh tiến độ khi thật sự đã có gì đó được quét. Trước đây nó
   // hiện "0/0 ảnh" với thanh đầy ngay khi chưa làm gì, trông như vừa quét xong.
@@ -300,6 +307,21 @@ async function syncFolder(): Promise<void> {
 }
 
 // --- Khởi động -----------------------------------------------------------
+
+/** Cập nhật phần thống kê phát hiện mặt từ dữ liệu đã quét. */
+function refreshCoverage(): void {
+  coverageSection.hidden = records.length === 0
+  if (records.length === 0) return
+  const c = computeCoverage(records)
+  coverageSummary.textContent = summarize(c)
+  coverageDetail.replaceChildren(
+    ...explain(c).map((line) => {
+      const p = document.createElement('p')
+      p.textContent = line
+      return p
+    }),
+  )
+}
 
 async function init(): Promise<void> {
   cache = await openCache()

@@ -6,6 +6,23 @@ import type { Match, PhotoRecord } from '../shared/types'
  */
 export const DEFAULT_THRESHOLD = 0.35
 
+/**
+ * Đọc nhãn khách từ đường dẫn ảnh kiểm tra.
+ *
+ * Ưu tiên thư mục con: `kiemtra/khach1/DSC01971.jpg` cho nhãn `khach1`. Kéo thả
+ * ảnh vào thư mục nhanh hơn nhiều so với đổi tên từng file, mà gán nhãn là việc
+ * tay chân duy nhất trong toàn bộ quy trình hiệu chỉnh — đừng để nó chặn đường.
+ *
+ * Vẫn chấp nhận quy ước cũ `kiemtra/khach1_001.jpg` cho ai đã trót đặt tên.
+ */
+export function labelFromPath(relativePath: string): string {
+  const parts = relativePath.split('/')
+  const i = parts.lastIndexOf('kiemtra')
+  // Có thư mục con giữa kiemtra/ và tên file thì đó là nhãn.
+  if (i !== -1 && parts.length - i > 2) return parts[i + 1]!
+  return parts[parts.length - 1]!.split('_')[0]!
+}
+
 export function l2normalize(v: Float32Array): Float32Array {
   let sum = 0
   for (let i = 0; i < v.length; i++) sum += v[i]! * v[i]!
