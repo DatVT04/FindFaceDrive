@@ -1,10 +1,18 @@
 import { describe, it, expect } from 'vitest'
-import { anchorCenters, decodeStride, iou, nms } from '../src/engine/scrfd'
+import { anchorCenters, decodeStride, iou, nms, NUM_ANCHORS } from '../src/engine/scrfd'
 
 describe('anchorCenters', () => {
   it('sinh đúng số tâm cho lưới 2x2 với 2 anchor mỗi ô', () => {
     const centers = anchorCenters(2, 2, 8, 2)
     expect(centers).toHaveLength(8)
+  })
+
+  it('khớp số hàng đầu ra thật của det_500m ở cả ba mức stride', () => {
+    // Đã kiểm chứng bằng suy luận thật trên model: đầu ra có dạng
+    // [12800,·] / [3200,·] / [800,·] với ảnh vào 640x640 và 2 anchor mỗi ô.
+    expect(anchorCenters(640 / 8, 640 / 8, 8, NUM_ANCHORS)).toHaveLength(12800)
+    expect(anchorCenters(640 / 16, 640 / 16, 16, NUM_ANCHORS)).toHaveLength(3200)
+    expect(anchorCenters(640 / 32, 640 / 32, 32, NUM_ANCHORS)).toHaveLength(800)
   })
 
   it('đặt tâm tại toạ độ ô nhân với stride, lặp lại theo số anchor', () => {
