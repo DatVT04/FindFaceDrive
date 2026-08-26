@@ -247,4 +247,6 @@ Cần một bộ 20–30 ảnh thật từ sự kiện của người dùng, đ�
 
 ## 14. Công nghệ
 
-TypeScript, Vite (build extension), `onnxruntime-web` (chạy model), `fflate` (nén ZIP), Vitest (test). Không dùng framework UI — giao diện đủ đơn giản để viết tay và giữ cho gói nhẹ.
+TypeScript, esbuild (build script tự viết), `onnxruntime-web` (chạy model), `fflate` (nén ZIP), Vitest (test). Không dùng framework UI — giao diện đủ đơn giản để viết tay và giữ cho gói nhẹ.
+
+Chọn esbuild thay vì Vite vì extension MV3 có bốn loại entry với yêu cầu định dạng khác nhau: service worker phải là ES module, content script phải là một file IIFE duy nhất (Chrome nạp nó vào trang chủ nhà nên không có cơ chế import), side panel và Web Worker là ES module. Vite cần plugin bên thứ ba mới xử lý được tổ hợp này, và plugin đó là một phụ thuộc hay vỡ theo phiên bản. Một script esbuild khoảng 40 dòng làm đúng việc cần làm và không phụ thuộc ai.
