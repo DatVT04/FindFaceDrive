@@ -6,6 +6,7 @@ export interface ScanPanel {
   setFolderLabel(text: string): void
   setBusy(busy: boolean): void
   update(p: ScanProgress): void
+  resetProgress(): void
 }
 
 export function createScanPanel(root: Document): ScanPanel {
@@ -32,6 +33,12 @@ export function createScanPanel(root: Document): ScanPanel {
       scanBtn.disabled = busy
       stopBtn.hidden = !busy
       if (busy) box.hidden = false
+    },
+
+    resetProgress() {
+      box.hidden = true
+      fill.style.width = '0'
+      status.textContent = ''
     },
 
     update(p) {

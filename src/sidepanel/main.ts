@@ -249,7 +249,14 @@ async function setFolder(found: { id: string; label: string } | null): Promise<v
   scanPanel.setFolderLabel(found!.label)
   records = await cache.getByFolder(folderId)
   sampleSection.hidden = records.length === 0
-  scanPanel.update({ total: records.length, done: records.length, failed: 0, skipped: 0 })
+
+  // Chỉ hiện thanh tiến độ khi thật sự đã có gì đó được quét. Trước đây nó
+  // hiện "0/0 ảnh" với thanh đầy ngay khi chưa làm gì, trông như vừa quét xong.
+  if (records.length > 0) {
+    scanPanel.update({ total: records.length, done: records.length, failed: 0, skipped: 0 })
+  } else {
+    scanPanel.resetProgress()
+  }
 }
 
 async function syncFolder(): Promise<void> {
