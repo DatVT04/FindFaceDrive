@@ -47,6 +47,10 @@ const common = {
   target: 'chrome116',
   sourcemap: true,
   logLevel: 'warning',
+  // Mặc định esbuild mã hoá mọi ký tự ngoài ASCII thành \uXXXX. Chạy vẫn đúng
+  // nhưng file build không đọc được, nên không grep được chuỗi tiếng Việt để
+  // kiểm tra xem bản đang chạy có phải bản mới không.
+  charset: 'utf8',
 }
 
 // Content script phải là một file duy nhất, không phải ES module — Chrome nạp
