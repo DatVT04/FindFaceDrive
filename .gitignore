@@ -3,3 +3,5 @@ dist/
 public/models/
 .env.local
 *.zip
+keys/
+*.zip
