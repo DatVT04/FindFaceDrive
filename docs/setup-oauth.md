@@ -25,36 +25,57 @@ npm run build
 
 ## Bước 2 — Tạo project trên Google Cloud
 
-1. Vào https://console.cloud.google.com/
-2. Bấm ô chọn project ở thanh trên cùng, chọn **New Project**.
-3. Đặt tên `FindFaceDrive`, bấm **Create**.
+Đi thẳng tới https://console.cloud.google.com/projectcreate
+
+Đặt tên `FindFaceDrive`, Location để **No organization**, bấm **CREATE**.
+
+> Nút tạo project nằm sau **tên project ở thanh trên cùng** (cạnh chữ Google
+> Cloud). Nó trông như nhãn tên chứ không giống nút bấm nên rất dễ bỏ qua —
+> bấm vào đó rồi tìm **NEW PROJECT** ở góc trên bên phải hộp thoại.
+
+**Sau khi tạo xong, nhớ chuyển sang project mới** (bấm lại nút tên project mà
+chọn). Kiểm tra thanh địa chỉ có `?project=findfacedrive-...` rồi hãy đi tiếp.
+Quên bước này thì các bước sau sẽ cấu hình nhầm vào project khác, và triệu
+chứng lúc đó rất khó lần ra.
+
+Đừng dùng lại project có sẵn của công ty: nó lẫn với hệ thống đang chạy thật,
+và nếu project đó bị Google hạn chế thì extension chết theo.
 
 ## Bước 3 — Bật Google Drive API
 
-1. Vào **APIs & Services → Library**.
-2. Tìm "Google Drive API", bấm vào rồi bấm **Enable**.
+Đi thẳng tới https://console.cloud.google.com/apis/library/drive.googleapis.com
+rồi bấm **ENABLE**. Kiểm tra lại tên project trên thanh trên cùng trước khi bấm.
 
-## Bước 4 — Cấu hình màn hình đồng ý
+## Bước 4 — Cấu hình OAuth
 
-1. Vào **APIs & Services → OAuth consent screen**.
-2. Chọn **External**, bấm **Create**.
-3. Điền tên ứng dụng `FindFaceDrive`, email hỗ trợ và email liên hệ là email
-   của bạn. Bấm **Save and Continue**.
-4. Ở bước Scopes, bấm **Save and Continue** (bỏ qua).
-5. Ở bước **Test users**, bấm **Add Users**, nhập chính email Google bạn dùng
-   để mở Drive. Bấm **Save and Continue**.
+Vào **Google Auth Platform** (tìm trong ô Search, hoặc menu ☰ → *APIs &
+Services → OAuth consent screen* cũng dẫn tới đây). Ở project mới sẽ có nút
+**GET STARTED**:
 
-> **Mục 5 là bắt buộc.** Ứng dụng ở trạng thái Testing chỉ cho phép các tài
-> khoản có trong danh sách này đăng nhập. Thiếu bước này bạn sẽ gặp lỗi
-> `access_denied` khi đăng nhập, và thông báo đó không nói rõ nguyên nhân.
+1. **App name**: `FindFaceDrive`. **User support email**: email của bạn.
+2. **Audience**: chọn **External**.
+3. **Contact email**: email của bạn. Đồng ý điều khoản, bấm **CREATE**.
+
+Rồi vào mục **Audience** ở menu bên trái, kéo xuống **Test users**, bấm
+**ADD USERS**, nhập chính email Google bạn dùng để mở Drive, bấm **SAVE**.
+
+> **Bước Test users là bắt buộc.** Ứng dụng ở trạng thái Testing chỉ cho phép
+> các tài khoản trong danh sách này đăng nhập. Thiếu nó bạn sẽ gặp
+> `access_denied`, và thông báo đó không hề nói lý do.
 
 ## Bước 5 — Tạo Client ID
 
-1. Vào **APIs & Services → Credentials**.
-2. Bấm **Create Credentials → OAuth client ID**.
+1. Vào mục **Clients** ở menu bên trái của Google Auth Platform.
+2. Bấm **CREATE CLIENT**.
 3. Application type chọn **Chrome Extension**.
 4. Ô **Item ID** dán chuỗi ID bạn chép ở Bước 1.
-5. Bấm **Create** và chép lại Client ID (dạng `xxxx.apps.googleusercontent.com`).
+5. Bấm **CREATE** và chép lại Client ID (dạng `xxxx.apps.googleusercontent.com`).
+
+> Google đã đổi giao diện phần này: màn hình "OAuth consent screen" gộp một
+> trang trước đây nay tách thành **Branding** (tên app, email), **Audience**
+> (External/Internal, test users), **Data Access** (scopes) và **Clients**
+> (Client ID). Nếu bạn thấy giao diện cũ với các bước Save and Continue nối
+> tiếp nhau thì nội dung cần điền vẫn y hệt, chỉ khác cách bày.
 
 ## Bước 6 — Đưa Client ID vào dự án
 
