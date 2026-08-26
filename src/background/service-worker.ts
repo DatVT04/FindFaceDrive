@@ -9,6 +9,21 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
   if (msg.type === 'getToken') {
+    // Build bỏ khối oauth2 khi chưa có Client ID, để extension vẫn nạp được
+    // (phải nạp mới lấy được ID đem đi tạo Client ID). Bắt trường hợp đó ở đây
+    // để báo đúng việc cần làm, thay vì để Chrome trả một lỗi khó hiểu.
+    const oauth = (chrome.runtime.getManifest() as { oauth2?: { client_id?: string } }).oauth2
+    if (!oauth?.client_id) {
+      sendResponse({
+        error:
+          'Chưa cấu hình OAuth Client ID. Làm theo docs/setup-oauth.md: ' +
+          'tạo Client ID với Item ID là ' +
+          chrome.runtime.id +
+          ', đặt vào .env.local, chạy npm run build rồi tải lại extension.',
+      })
+      return true
+    }
+
     chrome.identity.getAuthToken({ interactive: msg.interactive }, (token) => {
       if (chrome.runtime.lastError || !token) {
         sendResponse({ error: chrome.runtime.lastError?.message ?? 'Không lấy được token' })

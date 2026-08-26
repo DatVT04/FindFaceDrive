@@ -27,12 +27,19 @@ if (await exists('.env.local')) {
   const env = await readFile('.env.local', 'utf8')
   clientId = env.match(/^OAUTH_CLIENT_ID=(.+)$/m)?.[1]?.trim() ?? clientId
 }
-if (clientId === 'CHUA_CAU_HINH') {
-  console.warn('CẢNH BÁO: chưa có OAUTH_CLIENT_ID trong .env.local — xem docs/setup-oauth.md')
-}
-
 const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'))
-manifest.oauth2.client_id = clientId
+
+if (clientId === 'CHUA_CAU_HINH') {
+  // Bỏ hẳn khối oauth2 thay vì để giá trị giữ chỗ: Chrome kiểm tra client_id
+  // lúc nạp và có thể từ chối cả extension với một thông báo khó hiểu. Không
+  // có khối này thì extension nạp sạch — cần thế, vì phải nạp được mới lấy
+  // được ID để đi tạo Client ID. Service worker sẽ báo hướng dẫn khi cần token.
+  delete manifest.oauth2
+  console.warn('CẢNH BÁO: chưa có OAUTH_CLIENT_ID trong .env.local — xem docs/setup-oauth.md')
+  console.warn('         Extension vẫn nạp được; hãy nạp nó để lấy ID rồi quay lại bước này.')
+} else {
+  manifest.oauth2.client_id = clientId
+}
 await writeFile(`${DIST}/manifest.json`, JSON.stringify(manifest, null, 2))
 
 const common = {
