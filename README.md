@@ -1,2 +1,67 @@
 # FindFaceDrive
-Find picture faster
+
+Tìm ảnh của một người trong folder Google Drive bằng khuôn mặt.
+
+Dành cho người chụp ảnh sự kiện: thay vì mở từng ảnh trong folder hàng nghìn
+tấm để tìm ảnh của một khách, thả 1–2 ảnh mẫu của khách đó vào và nhận về toàn
+bộ ảnh có mặt họ.
+
+## Điểm chính
+
+- **Chạy hoàn toàn trên máy bạn.** Không có server, ảnh khách không gửi đi đâu.
+- **Quét một lần, tìm nhiều lần.** Folder 1000 ảnh quét mất khoảng 3–5 phút,
+  sau đó mỗi khách tìm ra trong dưới 1 giây.
+- **Miễn phí.** Không API tính tiền, không đăng ký dịch vụ.
+
+## Cài đặt
+
+```bash
+npm install
+npm run models
+npm run build
+```
+
+Sau đó làm theo [docs/setup-oauth.md](docs/setup-oauth.md) để tạo Client ID và
+nạp extension vào Chrome.
+
+## Cách dùng
+
+1. Mở folder ảnh trên Google Drive.
+2. Bấm nút **🔍 Tìm ảnh khách** ở góc dưới bên phải.
+3. Bấm **Quét folder** và chờ (chỉ lần đầu với mỗi folder — đóng panel giữa
+   chừng cũng không sao, lần sau quét tiếp từ chỗ dở).
+4. Kéo thả 1–2 ảnh mẫu của khách vào panel.
+5. Kéo thanh trượt để nới hoặc siết kết quả, chọn ảnh, bấm tải ZIP.
+
+## Cách nó hoạt động
+
+Quét folder một lần, trích "dấu vân tay khuôn mặt" (vector 512 chiều) của từng
+mặt trong từng ảnh, lưu vào IndexedDB theo `fileId`. Từ đó tìm một khách chỉ là
+phép so sánh vector với vector trong bộ nhớ — không đụng lại tới ảnh, không gọi
+mạng. Đó là lý do khách thứ hai trở đi ra kết quả gần như tức thì.
+
+Nhận diện dùng InsightFace `buffalo_sc` chạy qua onnxruntime-web: SCRFD-500M
+phát hiện mặt và 5 điểm mốc, căn chỉnh về khung chuẩn 112×112, rồi MobileFaceNet
+trích vector đặc trưng. Dùng WebGPU nếu máy hỗ trợ, không thì WASM.
+
+Để nhận diện, extension tải bản ảnh 1024px (~100KB/ảnh) chứ không tải ảnh gốc
+(~5MB/ảnh). Ảnh gốc chỉ tải khi bạn bấm tải xuống, và chỉ những ảnh bạn đã chọn.
+
+## Trạng thái
+
+Giai đoạn 1 (bản dùng được) đã xong về mặt code. **Ngưỡng so khớp mặc định vẫn
+là giá trị phỏng đoán** — cần hiệu chỉnh bằng ảnh sự kiện thật trước khi tin
+vào kết quả. Xem `docs/superpowers/plans/` Task 19.
+
+Giai đoạn 2 (tạo folder cho khách trên Drive) và Giai đoạn 3 (lọc ẩn ảnh ngay
+trên giao diện Drive) chưa làm.
+
+## Phát triển
+
+```bash
+npm run dev
+npm test
+npm run typecheck
+```
+
+Thiết kế và kế hoạch: [docs/superpowers/](docs/superpowers/)
