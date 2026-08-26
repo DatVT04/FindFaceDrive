@@ -25,6 +25,7 @@ let folderId: string | null = null
 let records: PhotoRecord[] = []
 let query: Float32Array | null = null
 let abort: AbortController | null = null
+let loggedFirstError = false
 
 function showError(msg: string): void {
   errorEl.textContent = msg
@@ -68,11 +69,29 @@ worker.postMessage({
   baseUrl: chrome.runtime.getURL(''),
 } satisfies WorkerRequest)
 
+/** Suy luận một ảnh mất dưới một giây; quá ngần này là worker đã hỏng. */
+const DETECT_TIMEOUT_MS = 60_000
+
 function detectFaces(bitmap: ImageBitmap): Promise<DetectedFace[]> {
   const id = nextId++
   return new Promise((resolve, reject) => {
-    resolvers.set(id, resolve)
-    rejecters.set(id, reject)
+    // Không có timeout thì worker chết lặng sẽ treo luôn luồng gọi nó, và cả
+    // mẻ quét đứng im ở 0 mà không báo lỗi gì.
+    const timer = setTimeout(() => {
+      resolvers.delete(id)
+      rejecters.delete(id)
+      reject(new Error(`worker không phản hồi sau ${DETECT_TIMEOUT_MS / 1000}s`))
+    }, DETECT_TIMEOUT_MS)
+
+    resolvers.set(id, (faces) => {
+      clearTimeout(timer)
+      resolve(faces)
+    })
+    rejecters.set(id, (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+
     // Chuyển quyền sở hữu bitmap sang worker để khỏi sao chép cả tấm ảnh.
     worker.postMessage({ type: 'detect', id, bitmap } satisfies WorkerRequest, [bitmap])
   })
@@ -92,6 +111,7 @@ async function runScan(): Promise<void> {
 
   clearError()
   abort = new AbortController()
+  loggedFirstError = false
   scanPanel.setBusy(true)
 
   try {
@@ -110,7 +130,15 @@ async function runScan(): Promise<void> {
         alreadyScanned: (id) => cache.scannedFileIds(id),
         save: (record) => cache.put(record),
       },
-      (p) => scanPanel.update(p),
+      (p) => {
+        // Đẩy ra console luôn: nếu quét đứng im thì đây là thứ duy nhất nói
+        // được vì sao, và người dùng mở DevTools là thấy ngay.
+        if (p.firstError && !loggedFirstError) {
+          loggedFirstError = true
+          console.error('[FindFaceDrive] ảnh đầu tiên bị lỗi:', p.firstError)
+        }
+        scanPanel.update(p)
+      },
       abort.signal,
     )
 

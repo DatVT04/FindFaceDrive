@@ -49,6 +49,8 @@ export function createScanPanel(root: Document): ScanPanel {
       const parts = [`${p.done + p.failed}/${p.total} ảnh`]
       if (p.skipped > 0) parts.push(`${p.skipped} đã quét trước đó`)
       if (p.failed > 0) parts.push(`${p.failed} lỗi`)
+      // Một con số lỗi trần trụi không giúp sửa được gì; kèm luôn lý do đầu tiên.
+      if (p.firstError) parts.push(`\nLỗi đầu tiên: ${p.firstError}`)
       status.textContent = parts.join(' · ')
     },
   }

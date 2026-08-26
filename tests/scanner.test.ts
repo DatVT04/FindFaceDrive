@@ -126,3 +126,36 @@ describe('scanFolder', () => {
     expect((d.save as ReturnType<typeof vi.fn>).mock.calls.length).toBeLessThan(6)
   })
 })
+
+describe('scanFolder báo lý do lỗi', () => {
+  it('giữ lại thông báo của lần hỏng đầu tiên', async () => {
+    const progress: ScanProgress[] = []
+    const d = deps({
+      fetchBitmap: vi.fn(async () => {
+        throw new Error('lh3.googleusercontent.com: quá 30s không phản hồi')
+      }),
+    })
+    await scanFolder('F1', d, (p) => progress.push(p))
+    expect(progress.at(-1)!.firstError).toBe(
+      'lh3.googleusercontent.com: quá 30s không phản hồi',
+    )
+  })
+
+  it('không ghi đè lý do khi các ảnh sau cũng hỏng', async () => {
+    const progress: ScanProgress[] = []
+    let n = 0
+    const d = deps({
+      fetchBitmap: vi.fn(async () => {
+        throw new Error(`hỏng lần ${++n}`)
+      }),
+    })
+    await scanFolder('F1', d, (p) => progress.push(p))
+    expect(progress.at(-1)!.firstError).toBe('hỏng lần 1')
+  })
+
+  it('không đặt firstError khi mọi ảnh đều xong', async () => {
+    const progress: ScanProgress[] = []
+    await scanFolder('F1', deps(), (p) => progress.push(p))
+    expect(progress.at(-1)!.firstError).toBeUndefined()
+  })
+})

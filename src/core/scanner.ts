@@ -22,6 +22,11 @@ export interface ScanProgress {
   done: number
   failed: number
   skipped: number
+  /**
+   * Lý do của lần hỏng đầu tiên. Trước đây lỗi bị đếm thầm, người dùng chỉ
+   * thấy một con số mà không biết vì sao — không đủ để sửa được gì.
+   */
+  firstError?: string
 }
 
 /**
@@ -74,6 +79,7 @@ export async function scanFolder(
         progress.done++
       } catch (err) {
         progress.failed++
+        progress.firstError ??= err instanceof Error ? err.message : String(err)
         throw err
       } finally {
         onProgress({ ...progress })

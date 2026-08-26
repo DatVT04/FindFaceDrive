@@ -10,6 +10,9 @@ const API = 'https://www.googleapis.com/drive/v3/files'
 /** Chỉ những định dạng trình duyệt giải mã được. HEIC/RAW nằm ngoài phạm vi. */
 const SUPPORTED = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
+/** Ảnh 1024px chỉ ~100KB; quá ngần này là có gì đó sai chứ không phải mạng chậm. */
+const FETCH_TIMEOUT_MS = 30_000
+
 export class DriveError extends Error {
   constructor(public status: number, message: string) {
     super(`Drive API ${status}: ${message}`)
@@ -89,17 +92,25 @@ export async function fetchImageBlob(
     originalMediaUrl(file.id),
   ].filter((u): u is string => u !== null)
 
-  let lastStatus = 0
+  const problems: string[] = []
   for (const url of candidates) {
     // Chỉ endpoint googleapis.com mới nhận Bearer token; hai cái kia dùng cookie.
-    const init = url.startsWith(API)
-      ? { headers: { Authorization: `Bearer ${token}` } }
-      : {}
-    const res = await fetch(url, init)
-    if (res.ok) return res.blob()
-    lastStatus = res.status
+    const headers = url.startsWith(API) ? { Authorization: `Bearer ${token}` } : undefined
+    try {
+      // Không có timeout thì một request treo sẽ chiếm một luồng vĩnh viễn.
+      // Sáu luồng cùng treo là cả mẻ quét đứng im ở 0 mà không báo lỗi gì.
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+      if (res.ok) return res.blob()
+      problems.push(`${new URL(url).hostname} trả về ${res.status}`)
+    } catch (err) {
+      const reason =
+        err instanceof DOMException && err.name === 'TimeoutError'
+          ? `quá ${FETCH_TIMEOUT_MS / 1000}s không phản hồi`
+          : String(err)
+      problems.push(`${new URL(url).hostname}: ${reason}`)
+    }
   }
-  throw new DriveError(lastStatus, `không tải được ảnh ${file.name}`)
+  throw new DriveError(0, `không tải được ${file.name} — ${problems.join('; ')}`)
 }
 
 /** Ảnh gốc, chỉ gọi khi người dùng bấm tải xuống. */
