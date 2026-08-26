@@ -9,6 +9,7 @@ export interface ResultsGrid {
   setDownloadLabel(text: string): void
   setDownloading(busy: boolean): void
   show(): void
+  hide(): void
 }
 
 export function createResultsGrid(root: Document): ResultsGrid {
@@ -107,6 +108,13 @@ export function createResultsGrid(root: Document): ResultsGrid {
 
     show() {
       section.hidden = false
+    },
+
+    hide() {
+      section.hidden = true
+      current = []
+      unselected.clear()
+      grid.replaceChildren()
     },
   }
 }

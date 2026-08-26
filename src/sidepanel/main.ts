@@ -7,6 +7,7 @@ import { downloadAsZip } from '../core/zip'
 import { createScanPanel } from './ui/scan-panel'
 import { createSamplePicker, cropFaceToDataUrl } from './ui/sample-picker'
 import { createResultsGrid } from './ui/results-grid'
+import { parseFolderId, folderLabelFromTitle } from '../content/folder-id'
 import type { DetectedFace, Match, PhotoRecord } from '../shared/types'
 import type { WorkerRequest, WorkerResponse } from '../engine/face-worker'
 
@@ -80,8 +81,13 @@ function detectFaces(bitmap: ImageBitmap): Promise<DetectedFace[]> {
 // --- Quét folder ---------------------------------------------------------
 
 async function runScan(): Promise<void> {
+  // Người dùng có thể vừa chuyển folder ngay trước khi bấm quét.
+  await syncFolder()
   if (!folderId) {
-    return showError('Hãy mở một folder trên Drive rồi bấm nút "Tìm ảnh khách".')
+    return showError(
+      'Chưa thấy folder nào. Hãy mở một folder ảnh trên Drive ở tab đang hoạt động ' +
+        '(địa chỉ có dạng drive.google.com/drive/folders/...) rồi bấm lại.',
+    )
   }
 
   clearError()
@@ -204,22 +210,74 @@ async function handleDownload(selected: Match[]): Promise<void> {
   }
 }
 
+// --- Theo dõi folder đang mở --------------------------------------------
+
+/**
+ * Đọc folder từ chính tab Drive đang mở, thay vì chờ nút trên trang gửi sang.
+ * Nhờ vậy panel luôn đúng dù người dùng mở nó bằng cách nào, và tự cập nhật
+ * khi họ chuyển sang folder khác.
+ *
+ * Không cần quyền "tabs": host_permissions cho drive.google.com đã đủ để thấy
+ * url và title của đúng những tab đó.
+ */
+async function readActiveDriveTab(): Promise<{ id: string; label: string } | null> {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+    const id = tab?.url ? parseFolderId(tab.url) : null
+    if (!id) return null
+    return { id, label: folderLabelFromTitle(tab?.title) ?? id }
+  } catch {
+    return null
+  }
+}
+
+async function setFolder(found: { id: string; label: string } | null): Promise<void> {
+  if (found?.id === folderId) return
+
+  folderId = found?.id ?? null
+  query = null
+  resultsGrid.hide()
+  samplePicker.reset()
+
+  if (!folderId) {
+    scanPanel.setFolderLabel('Chưa mở folder nào trên Drive')
+    sampleSection.hidden = true
+    records = []
+    return
+  }
+
+  scanPanel.setFolderLabel(found!.label)
+  records = await cache.getByFolder(folderId)
+  sampleSection.hidden = records.length === 0
+  scanPanel.update({ total: records.length, done: records.length, failed: 0, skipped: 0 })
+}
+
+async function syncFolder(): Promise<void> {
+  const fromTab = await readActiveDriveTab()
+  if (fromTab) return setFolder(fromTab)
+
+  // Tab đang xem không phải folder Drive: dùng lại folder nút đã gửi trước đó,
+  // để người dùng chuyển tab đi chỗ khác mà panel không mất kết quả đang xem.
+  const { activeFolderId } = await chrome.storage.session.get('activeFolderId')
+  if (typeof activeFolderId === 'string' && !folderId) {
+    await setFolder({ id: activeFolderId, label: activeFolderId })
+  }
+}
+
 // --- Khởi động -----------------------------------------------------------
 
 async function init(): Promise<void> {
   cache = await openCache()
+  await syncFolder()
 
-  const { activeFolderId } = await chrome.storage.session.get('activeFolderId')
-  folderId = (activeFolderId as string | undefined) ?? null
+  // Bấm nút trên trang Drive khi panel đang mở: service worker ghi vào storage,
+  // panel nghe được và cập nhật ngay thay vì đứng im như không có gì xảy ra.
+  chrome.storage.session.onChanged.addListener((changes) => {
+    if ('activeFolderId' in changes) void syncFolder()
+  })
 
-  if (folderId) {
-    scanPanel.setFolderLabel(`Folder: ${folderId}`)
-    records = await cache.getByFolder(folderId)
-    if (records.length > 0) {
-      sampleSection.hidden = false
-      scanPanel.update({ total: records.length, done: records.length, failed: 0, skipped: 0 })
-    }
-  }
+  // Người dùng chuyển sang folder khác rồi quay lại panel.
+  window.addEventListener('focus', () => void syncFolder())
 
   scanPanel.onScan(() => void runScan())
   scanPanel.onStop(() => abort?.abort())

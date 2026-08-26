@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseFolderId } from '../src/content/folder-id'
+import { parseFolderId, folderLabelFromTitle } from '../src/content/folder-id'
 
 describe('parseFolderId', () => {
   it('lấy được id từ URL folder thường', () => {
@@ -28,5 +28,29 @@ describe('parseFolderId', () => {
 
   it('trả về null cho URL không phải Drive', () => {
     expect(parseFolderId('https://example.com/drive/folders/ABC')).toBeNull()
+  })
+})
+
+describe('folderLabelFromTitle', () => {
+  it('cắt bỏ hậu tố Google Drive', () => {
+    expect(folderLabelFromTitle('Check In - Google Drive')).toBe('Check In')
+  })
+
+  it('cắt được cả khi dùng gạch en', () => {
+    expect(folderLabelFromTitle('ẢNH SỰ KIỆN 25.08 HN – Google Drive')).toBe(
+      'ẢNH SỰ KIỆN 25.08 HN',
+    )
+  })
+
+  it('giữ nguyên dấu gạch nằm trong tên folder', () => {
+    expect(folderLabelFromTitle('Su kien 25-08 - Google Drive')).toBe('Su kien 25-08')
+  })
+
+  it('trả về null khi không có tiêu đề', () => {
+    expect(folderLabelFromTitle(undefined)).toBeNull()
+  })
+
+  it('trả về null khi cắt xong không còn gì', () => {
+    expect(folderLabelFromTitle('Google Drive')).toBeNull()
   })
 })
