@@ -3,6 +3,12 @@ import type { Match } from '../../shared/types'
 
 export interface ResultsGrid {
   render(matches: Match[]): void
+  /** Bấm nút xem trên một ô ảnh. */
+  onOpen(handler: (index: number) => void): void
+  /** Ảnh đang hiển thị, theo đúng thứ tự trên lưới. */
+  items(): Match[]
+  isSelected(fileId: string): boolean
+  toggleSelect(fileId: string): boolean
   onThresholdChange(handler: (value: number) => void): void
   onDownload(handler: (selected: Match[]) => void): void
   setThreshold(value: number): void
@@ -24,6 +30,11 @@ export function createResultsGrid(root: Document): ResultsGrid {
 
   let current: Match[] = []
   const unselected = new Set<string>()
+  let openHandler: ((index: number) => void) | null = null
+
+  function tileFor(fileId: string): HTMLElement | null {
+    return grid.querySelector(`[data-file-id="${fileId}"]`)
+  }
 
   function refreshCount(): void {
     const n = current.length - unselected.size
@@ -53,10 +64,11 @@ export function createResultsGrid(root: Document): ResultsGrid {
       unselected.clear()
       grid.replaceChildren()
 
-      for (const m of matches) {
+      for (const [index, m] of matches.entries()) {
         const tile = root.createElement('div')
         tile.className = 'result-tile'
         tile.title = m.name
+        tile.dataset.fileId = m.fileId
 
         const img = new Image()
         img.src = gridThumbnailUrl(m.fileId)
@@ -67,7 +79,18 @@ export function createResultsGrid(root: Document): ResultsGrid {
         score.className = 'score'
         score.textContent = `${Math.round(m.score * 100)}%`
 
-        tile.append(img, score)
+        // Nút xem tách riêng khỏi thao tác chọn: gộp cả hai vào một cú bấm thì
+        // muốn nhìn kỹ một tấm là vô tình bỏ chọn nó.
+        const view = root.createElement('button')
+        view.className = 'view-btn'
+        view.textContent = '⛶'
+        view.title = 'Xem ảnh to'
+        view.addEventListener('click', (e) => {
+          e.stopPropagation()
+          openHandler?.(index)
+        })
+
+        tile.append(img, score, view)
         tile.addEventListener('click', () => {
           const nowUnselected = !tile.classList.contains('unselected')
           tile.classList.toggle('unselected', nowUnselected)
@@ -80,6 +103,23 @@ export function createResultsGrid(root: Document): ResultsGrid {
       }
 
       refreshCount()
+    },
+
+    onOpen(handler) {
+      openHandler = handler
+    },
+
+    items: () => current,
+
+    isSelected: (fileId) => !unselected.has(fileId),
+
+    toggleSelect(fileId) {
+      const nowSelected = unselected.has(fileId)
+      if (nowSelected) unselected.delete(fileId)
+      else unselected.add(fileId)
+      tileFor(fileId)?.classList.toggle('unselected', !nowSelected)
+      refreshCount()
+      return nowSelected
     },
 
     onThresholdChange(handler) {

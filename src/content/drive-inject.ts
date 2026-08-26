@@ -1,4 +1,5 @@
 import { parseFolderId } from './folder-id'
+import { createPreviewOverlay, type PreviewData, type PreviewOverlay } from './preview-overlay'
 
 const BUTTON_ID = 'ffd-open-panel'
 
@@ -40,6 +41,29 @@ function sync(): void {
   if (folderId) ensureButton(folderId)
   else removeButton()
 }
+
+// --- Lớp xem ảnh to ------------------------------------------------------
+
+// Dựng khi cần dùng lần đầu: người chỉ quét folder mà không xem ảnh nào thì
+// không phải gánh thêm DOM và trình nghe bàn phím.
+let overlay: PreviewOverlay | null = null
+
+function getOverlay(): PreviewOverlay {
+  overlay ??= createPreviewOverlay(document, {
+    onNav: (delta) => chrome.runtime.sendMessage({ type: 'previewNav', delta }),
+    onToggleSelect: () => chrome.runtime.sendMessage({ type: 'previewToggle' }),
+    onClose: () => {
+      overlay?.close()
+      chrome.runtime.sendMessage({ type: 'previewClosed' })
+    },
+  })
+  return overlay
+}
+
+chrome.runtime.onMessage.addListener((msg: { type: string; data?: PreviewData }) => {
+  if (msg.type === 'showPreview' && msg.data) getOverlay().show(msg.data)
+  else if (msg.type === 'closePreview') overlay?.close()
+})
 
 // Drive điều hướng bằng History API, không phát sự kiện nào tiện dùng, nên
 // so URL định kỳ là cách đơn giản và bền nhất trước các thay đổi giao diện.

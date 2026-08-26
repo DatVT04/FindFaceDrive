@@ -139,3 +139,28 @@ button {
   padding: 1px 4px;
   border-radius: 3px;
 }
+
+.view-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.result-tile:hover .view-btn,
+.view-btn:focus-visible {
+  opacity: 1;
+}
+
+.view-btn:hover {
+  background: #1a73e8;
+}

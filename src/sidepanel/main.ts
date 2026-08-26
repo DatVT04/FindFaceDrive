@@ -1,6 +1,7 @@
 import { getToken, withToken } from '../core/auth'
 import { openCache, type PhotoCache } from '../core/cache'
 import { listImages, fetchImageBlob } from '../core/drive-client'
+import type { PreviewData } from '../content/preview-overlay'
 import { buildQuery, rank, DEFAULT_THRESHOLD } from '../core/matcher'
 import { scanFolder } from '../core/scanner'
 import { downloadAsZip } from '../core/zip'
@@ -351,7 +352,88 @@ async function init(): Promise<void> {
   scanPanel.onScan(() => void runScan())
   scanPanel.onStop(() => abort?.abort())
   samplePicker.onFiles((files) => void handleSampleFiles(files))
-  resultsGrid.onThresholdChange(refreshResults)
+  
+// --- Xem ảnh to trên trang Drive ----------------------------------------
+
+let previewIndex: number | null = null
+/** Ảnh 1024px đã tải, khỏi tải lại khi người dùng lật qua lật lại. */
+const previewCache = new Map<string, string>()
+
+/** Tab Drive đang mở — nơi lớp xem ảnh được vẽ lên. */
+async function driveTabId(): Promise<number | null> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+  return tab?.id != null && tab.url?.startsWith('https://drive.google.com/') ? tab.id : null
+}
+
+async function previewDataUrl(fileId: string, name: string): Promise<string> {
+  const cached = previewCache.get(fileId)
+  if (cached) return cached
+
+  // Phải đúng cỡ đã dùng lúc quét: toạ độ khuôn mặt nằm trong hệ toạ độ của
+  // tấm ảnh đó, lấy cỡ khác là khung khoanh lệch đi.
+  const blob = await withToken((t) =>
+    fetchImageBlob({ id: fileId, name, mimeType: 'image/jpeg', modifiedTime: '' }, t, DETECT_SIZE),
+  )
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(new Error('không đọc được ảnh'))
+    reader.readAsDataURL(blob)
+  })
+
+  // Giữ tối đa 30 ảnh: đủ để lật qua lại thoải mái mà không phình bộ nhớ.
+  if (previewCache.size >= 30) previewCache.delete(previewCache.keys().next().value!)
+  previewCache.set(fileId, dataUrl)
+  return dataUrl
+}
+
+async function openPreview(index: number): Promise<void> {
+  const items = resultsGrid.items()
+  const m = items[index]
+  const tabId = await driveTabId()
+  if (!m || tabId === null) {
+    return showError('Không thấy tab Drive nào đang mở để hiện ảnh to.')
+  }
+
+  previewIndex = index
+  try {
+    const data: PreviewData = {
+      dataUrl: await previewDataUrl(m.fileId, m.name),
+      name: m.name,
+      score: m.score,
+      box: m.box,
+      index,
+      total: items.length,
+      selected: resultsGrid.isSelected(m.fileId),
+      fileId: m.fileId,
+    }
+    await chrome.tabs.sendMessage(tabId, { type: 'showPreview', data })
+  } catch (err) {
+    previewIndex = null
+    showError(`Không mở được ảnh to: ${describe(err)}`)
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg: { type: string; delta?: number }) => {
+  if (previewIndex === null) return
+
+  if (msg.type === 'previewClosed') {
+    previewIndex = null
+  } else if (msg.type === 'previewNav') {
+    const next = previewIndex + (msg.delta ?? 0)
+    if (next >= 0 && next < resultsGrid.items().length) void openPreview(next)
+  } else if (msg.type === 'previewToggle') {
+    const m = resultsGrid.items()[previewIndex]
+    if (m) {
+      resultsGrid.toggleSelect(m.fileId)
+      void openPreview(previewIndex)
+    }
+  }
+})
+
+resultsGrid.onOpen((index) => void openPreview(index))
+
+resultsGrid.onThresholdChange(refreshResults)
   resultsGrid.onDownload((selected) => void handleDownload(selected))
 
   // Nếu engine không khởi tạo được thì báo ngay, đừng để người dùng bấm quét
