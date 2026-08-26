@@ -33,11 +33,22 @@ cần build. Client ID đã nằm sẵn trong extension.
 
 ## Cài
 
+Chạy được trên cả Windows và macOS. Đã kiểm chứng trên 3 máy Windows và 1 máy
+Mac, tất cả nhận cùng một ID `jdejpikgjiejlkboodgpbcidjgbdkpdh`.
+
+**Phải dùng Chrome.** Safari dùng định dạng extension hoàn toàn khác, không cài
+được. Edge, Brave, Arc hay trình duyệt nền Chromium khác đều chạy.
+
 1. Giải nén file zip ra một thư mục. **Để nguyên chỗ đó, đừng xoá hay di
-   chuyển** — Chrome đọc trực tiếp từ thư mục này mỗi lần chạy.
+   chuyển** — Chrome đọc trực tiếp từ thư mục này mỗi lần chạy. Trên Mac nhớ
+   chuyển ra khỏi Downloads (ví dụ vào Documents), vì đó là chỗ hay bị dọn.
 2. Mở Chrome, gõ `chrome://extensions` vào thanh địa chỉ.
-3. Bật **Chế độ dành cho nhà phát triển** (góc trên bên phải).
-4. Bấm **Tải tiện ích đã giải nén**, chọn thư mục vừa giải nén.
+3. Bật **Chế độ dành cho nhà phát triển** / **Developer mode** (góc trên bên phải).
+4. Bấm **Tải tiện ích đã giải nén** / **Load unpacked**, chọn thư mục vừa giải nén.
+
+> Sau này nếu cập nhật extension, **bấm ↻ là không đủ khi manifest đổi** —
+> Chrome giữ nguyên ID cũ và chỉ nạp lại mã. Phải **Xoá** thẻ extension rồi
+> **Tải tiện ích đã giải nén** lại từ đầu.
 
 ## Dùng
 
