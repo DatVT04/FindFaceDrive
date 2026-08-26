@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>FindFaceDrive — Công cụ hiệu chỉnh</title>
+    <style>
+      body {
+        font: 14px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 24px;
+        color: #202124;
+      }
+      h1 {
+        font-size: 20px;
+      }
+      h2 {
+        font-size: 15px;
+        margin-top: 28px;
+      }
+      .muted {
+        color: #5f6368;
+        font-size: 13px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        border: 1px solid #dadce0;
+        border-radius: 4px;
+        background: #fff;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      pre {
+        background: #f8f9fa;
+        border: 1px solid #e8eaed;
+        border-radius: 4px;
+        padding: 12px;
+        overflow-x: auto;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      .card {
+        border: 1px solid #e8eaed;
+        border-radius: 8px;
+        padding: 16px;
+        margin: 12px 0;
+      }
+      .ok {
+        color: #188038;
+      }
+      .bad {
+        color: #d93025;
+      }
+      #pair-faces img {
+        width: 112px;
+        height: 112px;
+        object-fit: cover;
+        border-radius: 6px;
+        margin-right: 8px;
+        border: 1px solid #dadce0;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      td,
+      th {
+        border: 1px solid #e8eaed;
+        padding: 4px 10px;
+        text-align: right;
+      }
+      th {
+        background: #f8f9fa;
+      }
+      tr.best td {
+        background: #e6f4ea;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>FindFaceDrive — Công cụ hiệu chỉnh</h1>
+    <p class="muted">
+      Trang này dùng để kiểm tra engine chạy đúng và tìm ngưỡng so khớp phù hợp
+      với ảnh sự kiện của bạn. Không phải một phần của extension khi dùng thường ngày.
+    </p>
+
+    <div class="card">
+      <h2>1. Kiểm tra engine</h2>
+      <p class="muted">Xác nhận model nạp được và suy luận chạy được trên máy này.</p>
+      <button id="selftest">Chạy kiểm tra</button>
+      <pre id="selftest-out">Chưa chạy.</pre>
+    </div>
+
+    <div class="card">
+      <h2>2. So hai ảnh bất kỳ</h2>
+      <p class="muted">
+        Chọn 2 ảnh để xem engine phát hiện được mấy khuôn mặt và độ giống giữa
+        chúng là bao nhiêu. Cách nhanh nhất để cảm nhận ngưỡng nào là hợp lý.
+      </p>
+      <input id="pair-input" type="file" accept="image/*" multiple />
+      <div id="pair-faces"></div>
+      <pre id="pair-out">Chưa chọn ảnh.</pre>
+    </div>
+
+    <div class="card">
+      <h2>3. Hiệu chỉnh ngưỡng bằng dữ liệu có nhãn</h2>
+      <p class="muted">
+        Chọn thư mục <code>calibration/</code> có cấu trúc:<br />
+        <code>calibration/mau/khach1.jpg</code> — ảnh mẫu, mỗi khách một file, đúng một mặt<br />
+        <code>calibration/kiemtra/khach1_001.jpg</code> — ảnh sự kiện, tên bắt đầu bằng nhãn khách<br />
+        <code>calibration/kiemtra/khac_001.jpg</code> — ảnh KHÔNG có khách nào ở trên
+      </p>
+      <input id="calib-input" type="file" webkitdirectory multiple />
+      <pre id="calib-out">Chưa chọn thư mục.</pre>
+    </div>
+
+    <script type="module" src="calibrate.js"></script>
+  </body>
+</html>

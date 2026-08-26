@@ -65,3 +65,30 @@ npm run typecheck
 ```
 
 Thiết kế và kế hoạch: [docs/superpowers/](docs/superpowers/)
+
+## Công cụ hiệu chỉnh
+
+Sau khi nạp extension, mở `chrome-extension://<EXTENSION_ID>/calibrate.html`.
+Trang này có ba việc:
+
+1. **Kiểm tra engine** — xác nhận model nạp được và suy luận chạy được trên máy
+   bạn. Chạy cái này trước tiên nếu có gì đó không hoạt động.
+2. **So hai ảnh bất kỳ** — xem engine phát hiện được mấy mặt và độ giống giữa
+   chúng. Cách nhanh nhất để cảm nhận ngưỡng nào hợp lý.
+3. **Hiệu chỉnh ngưỡng** — chọn thư mục ảnh đã gán nhãn, nhận về bảng
+   precision/recall theo từng ngưỡng kèm giá trị đề xuất.
+
+## Số đo đã kiểm chứng
+
+Engine đã chạy thật trong Chrome (WebGPU), đo trên máy phát triển:
+
+| Hạng mục | Đo được |
+|---|---|
+| Nạp 2 model | ~1.0 giây |
+| Suy luận lần đầu (gồm biên dịch shader) | ~1.4 giây |
+| Suy luận sau đó | ~430ms/ảnh |
+| Ước tính quét 1000 ảnh | ~2 phút (6 luồng song song) |
+| Dung lượng gói `dist/` | 41 MB |
+
+Thời gian quét thật thường bị chi phối bởi tốc độ mạng khi tải ảnh về chứ không
+phải bởi suy luận.

@@ -65,6 +65,13 @@ const builds = [
     outfile: `${DIST}/sidepanel/face-worker.js`,
     format: 'esm',
   },
+  // Trang hiệu chỉnh ngưỡng: công cụ phát triển, không phải một phần của
+  // luồng dùng thường ngày, nhưng cần có trong gói để mở được bằng URL.
+  {
+    entryPoints: ['src/calibrate.ts'],
+    outfile: `${DIST}/calibrate.js`,
+    format: 'esm',
+  },
 ]
 
 for (const b of builds) {
@@ -77,6 +84,7 @@ for (const b of builds) {
   }
 }
 
+await cp('src/calibrate.html', `${DIST}/calibrate.html`)
 await cp('src/sidepanel/index.html', `${DIST}/sidepanel/index.html`)
 await cp('src/sidepanel/styles.css', `${DIST}/sidepanel/styles.css`)
 await cp('public/models', `${DIST}/models`, { recursive: true })
