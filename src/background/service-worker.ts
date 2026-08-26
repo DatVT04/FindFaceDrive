@@ -1,3 +1,4 @@
+import { explainAuthError } from './auth-errors'
 type Message =
   | { type: 'getToken'; interactive: boolean }
   | { type: 'invalidateToken'; token: string }
@@ -26,7 +27,8 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
 
     chrome.identity.getAuthToken({ interactive: msg.interactive }, (token) => {
       if (chrome.runtime.lastError || !token) {
-        sendResponse({ error: chrome.runtime.lastError?.message ?? 'Không lấy được token' })
+        const raw = chrome.runtime.lastError?.message ?? 'Không lấy được token'
+        sendResponse({ error: explainAuthError(raw, chrome.runtime.id) })
       } else {
         sendResponse({ token })
       }
