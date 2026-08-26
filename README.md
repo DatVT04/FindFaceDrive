@@ -13,7 +13,23 @@ bộ ảnh có mặt họ.
   sau đó mỗi khách tìm ra trong dưới 1 giây.
 - **Miễn phí.** Không API tính tiền, không đăng ký dịch vụ.
 
-## Cài đặt
+## Tải về dùng ngay
+
+**[⬇ Tải FindFaceDrive.zip](https://github.com/DatVT04/FindFaceDrive/releases/latest/download/FindFaceDrive.zip)**
+
+Rồi làm theo [hướng dẫn cài đặt](docs/chia-se.md#hướng-dẫn-cài-gửi-phần-này-cho-người-nhận)
+— không cần cài Node, không cần biết lập trình.
+
+Bạn phải được người quản lý thêm email Google vào danh sách cho phép trước,
+nếu không sẽ gặp lỗi `access_denied`. Nhắn email của bạn cho người đã giới
+thiệu công cụ này.
+
+> Đừng dùng nút **Code → Download ZIP** ở đầu trang: đó là mã nguồn, không
+> phải extension, tải về Chrome sẽ không nhận.
+
+## Dựng từ mã nguồn
+
+Chỉ cần thiết khi bạn muốn sửa code hoặc dùng Client ID của riêng mình.
 
 ```bash
 npm install
@@ -22,7 +38,7 @@ npm run build
 ```
 
 Sau đó làm theo [docs/setup-oauth.md](docs/setup-oauth.md) để tạo Client ID và
-nạp extension vào Chrome.
+nạp extension vào Chrome. Đóng gói để gửi cho người khác: `npm run package`.
 
 ## Cách dùng
 

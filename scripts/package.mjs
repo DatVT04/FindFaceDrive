@@ -43,12 +43,21 @@ function walk(dir, prefix = '') {
 
 walk('dist')
 
-const out = `FindFaceDrive-v${manifest.version}.zip`
+// Tên cố định, KHÔNG kèm số phiên bản. Nhờ vậy đường link tải thẳng
+// .../releases/latest/download/FindFaceDrive.zip luôn trỏ đúng bản mới nhất,
+// và người dùng không phải mò trong mục Assets — chỗ họ hay bấm nhầm vào
+// "Source code (zip)" rồi tải về thứ không chạy được.
+const out = 'FindFaceDrive.zip'
 writeFileSync(out, zipSync(files, { level: 6 }))
 
 const mb = (n) => `${(n / 1024 / 1024).toFixed(1)}MB`
 console.log(`Đã tạo ${out}`)
 console.log(`  ${Object.keys(files).length} file, ${mb(bytes)} trước nén, ${mb(statSync(out).size)} sau nén`)
 console.log()
-console.log('Gửi file này kèm docs/chia-se.md cho người nhận.')
-console.log('Nhớ thêm email của họ vào Test users trước, nếu không họ sẽ gặp access_denied.')
+console.log(`Phiên bản trong manifest: v${manifest.version}`)
+console.log()
+console.log('Tạo release trên GitHub và đính kèm ĐÚNG file này (giữ nguyên tên).')
+console.log('Khi đó link tải thẳng cho người dùng luôn là:')
+console.log('  https://github.com/DatVT04/FindFaceDrive/releases/latest/download/FindFaceDrive.zip')
+console.log()
+console.log('Nhớ thêm email Google của họ vào Test users, nếu không họ sẽ gặp access_denied.')
