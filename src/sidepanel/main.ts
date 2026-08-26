@@ -277,6 +277,18 @@ async function init(): Promise<void> {
   cache = await openCache()
   await syncFolder()
 
+  // Báo ngay lúc mở panel nếu bản đang chạy chưa có Client ID, thay vì để
+  // người dùng bấm Quét rồi mới biết. Quan trọng vì triệu chứng của "quên nạp
+  // lại extension sau khi build" trông y hệt "chưa cấu hình gì".
+  const oauth = (chrome.runtime.getManifest() as { oauth2?: { client_id?: string } }).oauth2
+  if (!oauth?.client_id) {
+    showError(
+      'Bản extension đang chạy chưa có OAuth Client ID. Nếu bạn vừa chạy npm run build, ' +
+        'hãy vào chrome://extensions bấm nút tải lại (↻) trên thẻ FindFaceDrive, ' +
+        'rồi đóng và mở lại panel này.',
+    )
+  }
+
   // Bấm nút trên trang Drive khi panel đang mở: service worker ghi vào storage,
   // panel nghe được và cập nhật ngay thay vì đứng im như không có gì xảy ra.
   chrome.storage.session.onChanged.addListener((changes) => {
