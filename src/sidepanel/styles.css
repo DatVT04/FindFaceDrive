@@ -1,0 +1,141 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  margin: 0;
+  padding: 16px;
+  color: #202124;
+  background: #fff;
+}
+
+h1 {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+h2 {
+  font-size: 14px;
+  margin: 16px 0 8px;
+}
+.muted {
+  color: #5f6368;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.error {
+  color: #d93025;
+  font-size: 13px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.primary {
+  background: #1a73e8;
+  color: #fff;
+  border: none;
+  padding: 10px 16px;
+  width: 100%;
+}
+.primary:disabled {
+  background: #dadce0;
+  cursor: not-allowed;
+}
+.secondary {
+  background: #fff;
+  color: #1a73e8;
+  border: 1px solid #dadce0;
+  padding: 8px 14px;
+  margin-top: 8px;
+}
+.link {
+  background: none;
+  border: none;
+  color: #1a73e8;
+  padding: 0;
+  font-size: 12px;
+}
+
+.bar {
+  height: 6px;
+  background: #e8eaed;
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+#scan-bar-fill {
+  height: 100%;
+  width: 0;
+  background: #1a73e8;
+  transition: width 0.2s;
+}
+
+#drop-zone {
+  border: 2px dashed #dadce0;
+  border-radius: 8px;
+  padding: 24px 12px;
+  text-align: center;
+  color: #5f6368;
+  cursor: pointer;
+}
+#drop-zone.over {
+  border-color: #1a73e8;
+  background: #e8f0fe;
+}
+
+#face-choice-list {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#face-choice-list img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#face-choice-list img.selected {
+  border-color: #1a73e8;
+}
+
+#results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.result-tile {
+  position: relative;
+  cursor: pointer;
+}
+.result-tile img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+.result-tile.unselected img {
+  opacity: 0.35;
+}
+.result-tile .score {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}

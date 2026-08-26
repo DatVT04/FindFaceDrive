@@ -1,0 +1,73 @@
+import { zip, type AsyncZippable } from 'fflate'
+import { fetchOriginal } from './drive-client'
+import { mapWithLimit } from '../shared/concurrency'
+import type { Match } from '../shared/types'
+
+/** Thêm hậu tố (2), (3)... vì Drive cho trùng tên trong cùng folder, ZIP thì không. */
+function uniqueName(name: string, used: Set<string>): string {
+  if (!used.has(name)) return name
+  const dot = name.lastIndexOf('.')
+  const stem = dot === -1 ? name : name.slice(0, dot)
+  const ext = dot === -1 ? '' : name.slice(dot)
+  let n = 2
+  let candidate = `${stem} (${n})${ext}`
+  while (used.has(candidate)) {
+    n++
+    candidate = `${stem} (${n})${ext}`
+  }
+  return candidate
+}
+
+/**
+ * Tải ảnh gốc của các ảnh đã chọn rồi đóng thành một file ZIP.
+ * Dùng mức nén 0 vì JPEG đã nén sẵn — nén lại chỉ tốn thời gian mà gần như
+ * không giảm được dung lượng.
+ */
+export async function downloadAsZip(
+  matches: Match[],
+  token: string,
+  zipName: string,
+  onProgress: (done: number, total: number) => void,
+): Promise<void> {
+  const files: AsyncZippable = {}
+  const used = new Set<string>()
+  let done = 0
+  let failed = 0
+
+  await mapWithLimit(matches, 4, async (m) => {
+    try {
+      const blob = await fetchOriginal(m.fileId, token)
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const name = uniqueName(m.name, used)
+      used.add(name)
+      files[name] = [bytes, { level: 0 }]
+      done++
+    } catch (err) {
+      failed++
+      throw err
+    } finally {
+      onProgress(done + failed, matches.length)
+    }
+  })
+
+  if (done === 0) {
+    throw new Error('Không tải được ảnh nào trong số đã chọn.')
+  }
+
+  const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+    zip(files, { level: 0 }, (err, data) => (err ? reject(err) : resolve(data)))
+  })
+
+  // fflate luôn cấp phát trên ArrayBuffer thường, nhưng kiểu trả về của nó là
+  // ArrayBufferLike nên TypeScript vẫn tính cả khả năng SharedArrayBuffer —
+  // thứ Blob không nhận. Khẳng định ở đây, không tốn thêm bản sao nào.
+  const bytes = zipped as Uint8Array<ArrayBuffer>
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
+  await chrome.downloads.download({ url, filename: zipName, saveAs: true })
+  // Chờ Chrome đọc xong blob trước khi thu hồi URL.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+
+  if (failed > 0) {
+    throw new Error(`Đã tải ${done} ảnh, ${failed} ảnh lỗi và không có trong file ZIP.`)
+  }
+}

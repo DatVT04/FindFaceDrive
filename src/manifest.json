@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "FindFaceDrive",
+  "version": "0.1.0",
+  "description": "Tìm ảnh của một người trong folder Google Drive bằng khuôn mặt.",
+  "minimum_chrome_version": "116",
+  "permissions": ["identity", "storage", "sidePanel", "downloads"],
+  "host_permissions": [
+    "https://www.googleapis.com/*",
+    "https://drive.google.com/*",
+    "https://lh3.googleusercontent.com/*"
+  ],
+  "oauth2": {
+    "client_id": "__CLIENT_ID__",
+    "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
+  },
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "side_panel": { "default_path": "sidepanel/index.html" },
+  "action": { "default_title": "FindFaceDrive" },
+  "content_scripts": [
+    {
+      "matches": ["https://drive.google.com/*"],
+      "js": ["content/drive-inject.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

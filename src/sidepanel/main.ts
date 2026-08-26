@@ -1,0 +1,235 @@
+import { getToken, withToken } from '../core/auth'
+import { openCache, type PhotoCache } from '../core/cache'
+import { listImages, fetchImageBlob } from '../core/drive-client'
+import { buildQuery, rank, DEFAULT_THRESHOLD } from '../core/matcher'
+import { scanFolder } from '../core/scanner'
+import { downloadAsZip } from '../core/zip'
+import { createScanPanel } from './ui/scan-panel'
+import { createSamplePicker, cropFaceToDataUrl } from './ui/sample-picker'
+import { createResultsGrid } from './ui/results-grid'
+import type { DetectedFace, Match, PhotoRecord } from '../shared/types'
+import type { WorkerRequest, WorkerResponse } from '../engine/face-worker'
+
+/** Ảnh cỡ này đủ nét cho khuôn mặt mà chỉ nặng ~100KB thay vì ~5MB của bản gốc. */
+const DETECT_SIZE = 1024
+
+const scanPanel = createScanPanel(document)
+const samplePicker = createSamplePicker(document)
+const resultsGrid = createResultsGrid(document)
+const errorEl = document.getElementById('error') as HTMLElement
+const sampleSection = document.getElementById('sample-section') as HTMLElement
+
+let cache: PhotoCache
+let folderId: string | null = null
+let records: PhotoRecord[] = []
+let query: Float32Array | null = null
+let abort: AbortController | null = null
+
+function showError(msg: string): void {
+  errorEl.textContent = msg
+  errorEl.hidden = false
+}
+
+function clearError(): void {
+  errorEl.hidden = true
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+// --- Cầu nối tới Web Worker ---------------------------------------------
+
+const worker = new Worker(new URL('./face-worker.js', import.meta.url), { type: 'module' })
+const resolvers = new Map<number, (faces: DetectedFace[]) => void>()
+const rejecters = new Map<number, (err: Error) => void>()
+let nextId = 1
+
+const workerReady = new Promise<void>((resolve, reject) => {
+  worker.addEventListener('message', (e: MessageEvent<WorkerResponse>) => {
+    const msg = e.data
+
+    if (msg.type === 'ready') return resolve()
+    if (msg.type === 'initError') return reject(new Error(msg.message))
+
+    if (msg.type === 'result') resolvers.get(msg.id)?.(msg.faces)
+    else rejecters.get(msg.id)?.(new Error(msg.message))
+
+    resolvers.delete(msg.id)
+    rejecters.delete(msg.id)
+  })
+
+  worker.addEventListener('error', (e) => reject(new Error(`Worker lỗi: ${e.message}`)))
+})
+
+worker.postMessage({
+  type: 'init',
+  baseUrl: chrome.runtime.getURL(''),
+} satisfies WorkerRequest)
+
+function detectFaces(bitmap: ImageBitmap): Promise<DetectedFace[]> {
+  const id = nextId++
+  return new Promise((resolve, reject) => {
+    resolvers.set(id, resolve)
+    rejecters.set(id, reject)
+    // Chuyển quyền sở hữu bitmap sang worker để khỏi sao chép cả tấm ảnh.
+    worker.postMessage({ type: 'detect', id, bitmap } satisfies WorkerRequest, [bitmap])
+  })
+}
+
+// --- Quét folder ---------------------------------------------------------
+
+async function runScan(): Promise<void> {
+  if (!folderId) {
+    return showError('Hãy mở một folder trên Drive rồi bấm nút "Tìm ảnh khách".')
+  }
+
+  clearError()
+  abort = new AbortController()
+  scanPanel.setBusy(true)
+
+  try {
+    await workerReady
+    const token = await getToken()
+
+    await scanFolder(
+      folderId,
+      {
+        listImages: (id) => listImages(id, token),
+        fetchBitmap: async (file) => {
+          const blob = await fetchImageBlob(file, token, DETECT_SIZE)
+          return createImageBitmap(blob)
+        },
+        detectFaces,
+        alreadyScanned: (id) => cache.scannedFileIds(id),
+        save: (record) => cache.put(record),
+      },
+      (p) => scanPanel.update(p),
+      abort.signal,
+    )
+
+    records = await cache.getByFolder(folderId)
+    sampleSection.hidden = false
+  } catch (err) {
+    showError(`Quét thất bại: ${describe(err)}`)
+  } finally {
+    scanPanel.setBusy(false)
+    abort = null
+  }
+}
+
+// --- Ảnh mẫu -------------------------------------------------------------
+
+async function handleSampleFiles(files: File[]): Promise<void> {
+  clearError()
+  samplePicker.hideFaceChoices()
+
+  const crops: ImageBitmap[] = []
+  try {
+    await workerReady
+    const perFile: { faces: DetectedFace[]; bitmap: ImageBitmap }[] = []
+
+    for (const file of files.slice(0, 2)) {
+      const forDetect = await createImageBitmap(file)
+      // detectFaces chuyển quyền sở hữu bitmap sang worker, nên cần một bản
+      // thứ hai giữ lại ở đây để cắt ảnh cho người dùng chọn mặt.
+      const forCrop = await createImageBitmap(file)
+      crops.push(forCrop)
+      perFile.push({ faces: await detectFaces(forDetect), bitmap: forCrop })
+    }
+
+    const total = perFile.reduce((n, p) => n + p.faces.length, 0)
+    if (total === 0) {
+      return showError('Ảnh mẫu không rõ mặt. Hãy chọn ảnh khác thấy rõ khuôn mặt hơn.')
+    }
+
+    // Ảnh mẫu nào cũng chỉ có đúng một mặt: dùng luôn, không cần hỏi.
+    if (perFile.every((p) => p.faces.length === 1)) {
+      applyQuery(perFile.map((p) => p.faces[0]!.embedding))
+      return
+    }
+
+    // Có ảnh nhiều mặt: hỏi người dùng đâu là khách, dựa trên ảnh mẫu đầu tiên.
+    const first = perFile[0]!
+    samplePicker.showFaceChoices(
+      first.faces.map((face) => ({
+        face,
+        thumbUrl: cropFaceToDataUrl(first.bitmap, face.box),
+      })),
+      (index) => {
+        applyQuery([first.faces[index]!.embedding])
+        samplePicker.hideFaceChoices()
+      },
+    )
+  } catch (err) {
+    showError(`Không xử lý được ảnh mẫu: ${describe(err)}`)
+  } finally {
+    // Ảnh cắt đã thành data URL nên bitmap không cần giữ nữa.
+    queueMicrotask(() => crops.forEach((b) => b.close()))
+  }
+}
+
+function applyQuery(embeddings: Float32Array[]): void {
+  query = buildQuery(embeddings)
+  resultsGrid.setThreshold(DEFAULT_THRESHOLD)
+  refreshResults(DEFAULT_THRESHOLD)
+  resultsGrid.show()
+}
+
+function refreshResults(threshold: number): void {
+  if (!query) return
+  resultsGrid.render(rank(query, records, threshold))
+}
+
+// --- Tải xuống -----------------------------------------------------------
+
+async function handleDownload(selected: Match[]): Promise<void> {
+  if (selected.length === 0) return showError('Chưa chọn ảnh nào.')
+
+  clearError()
+  resultsGrid.setDownloading(true)
+  try {
+    await withToken((token) =>
+      downloadAsZip(
+        selected,
+        token,
+        `findfacedrive-${selected.length}-anh.zip`,
+        (done, total) => resultsGrid.setDownloadLabel(`Đang tải ${done}/${total}...`),
+      ),
+    )
+  } catch (err) {
+    showError(`Tải xuống: ${describe(err)}`)
+  } finally {
+    resultsGrid.setDownloading(false)
+  }
+}
+
+// --- Khởi động -----------------------------------------------------------
+
+async function init(): Promise<void> {
+  cache = await openCache()
+
+  const { activeFolderId } = await chrome.storage.session.get('activeFolderId')
+  folderId = (activeFolderId as string | undefined) ?? null
+
+  if (folderId) {
+    scanPanel.setFolderLabel(`Folder: ${folderId}`)
+    records = await cache.getByFolder(folderId)
+    if (records.length > 0) {
+      sampleSection.hidden = false
+      scanPanel.update({ total: records.length, done: records.length, failed: 0, skipped: 0 })
+    }
+  }
+
+  scanPanel.onScan(() => void runScan())
+  scanPanel.onStop(() => abort?.abort())
+  samplePicker.onFiles((files) => void handleSampleFiles(files))
+  resultsGrid.onThresholdChange(refreshResults)
+  resultsGrid.onDownload((selected) => void handleDownload(selected))
+
+  // Nếu engine không khởi tạo được thì báo ngay, đừng để người dùng bấm quét
+  // rồi mới thấy lỗi sau vài phút.
+  workerReady.catch((err) => showError(`Không khởi tạo được engine: ${describe(err)}`))
+}
+
+void init()
