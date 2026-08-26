@@ -118,17 +118,45 @@ async function embed(bitmap: ImageBitmap, landmarks: Point[]): Promise<Float32Ar
   return l2normalize(raw)
 }
 
-export async function detectAndEmbed(bitmap: ImageBitmap): Promise<DetectedFace[]> {
-  const candidates = await detect(bitmap)
-  const faces: DetectedFace[] = []
+/**
+ * Hàng đợi tuần tự cho mọi lời gọi suy luận.
+ *
+ * Bản WASM đang dùng là biến thể asyncify: nó tạm dừng rồi khôi phục ngăn xếp
+ * wasm mỗi lần chờ, và cơ chế đó KHÔNG chịu được lời gọi lồng nhau. Gọi
+ * session.run() đồng thời từ nhiều nơi thì chúng khoá chết nhau — không lời
+ * gọi nào xong, cũng không lời gọi nào báo lỗi. Đã kiểm chứng: bắn 6 lời gọi
+ * song song làm treo cứng cả trang.
+ *
+ * Xếp hàng ở đây chứ không phải ở tầng gọi, vì ràng buộc này thuộc về engine.
+ * Tầng quét vẫn tải 6 ảnh song song — tải mới là chỗ nghẽn thật, còn suy luận
+ * chỉ mất ~0.4 giây mỗi ảnh.
+ */
+let queue: Promise<unknown> = Promise.resolve()
 
-  for (const c of candidates) {
-    faces.push({
-      box: c.box,
-      landmarks: c.landmarks,
-      detScore: c.detScore,
-      embedding: await embed(bitmap, c.landmarks),
-    })
-  }
-  return faces
+function serialize<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn)
+  // Nuốt lỗi ở bản sao dùng để nối hàng, nếu không một ảnh hỏng sẽ làm hỏng
+  // cả chuỗi phía sau.
+  queue = run.then(
+    () => {},
+    () => {},
+  )
+  return run
+}
+
+export function detectAndEmbed(bitmap: ImageBitmap): Promise<DetectedFace[]> {
+  return serialize(async () => {
+    const candidates = await detect(bitmap)
+    const faces: DetectedFace[] = []
+
+    for (const c of candidates) {
+      faces.push({
+        box: c.box,
+        landmarks: c.landmarks,
+        detScore: c.detScore,
+        embedding: await embed(bitmap, c.landmarks),
+      })
+    }
+    return faces
+  })
 }

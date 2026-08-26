@@ -77,6 +77,66 @@ $('selftest').addEventListener('click', async () => {
   btn.disabled = false
 })
 
+// --- 1b. Kiểm tra chạy song song -----------------------------------------
+
+$('concurrency').addEventListener('click', async () => {
+  const out = $('concurrency-out')
+  const btn = $('concurrency') as HTMLButtonElement
+  btn.disabled = true
+  out.className = ''
+  out.textContent = 'Đang chạy 6 lời gọi song song, chờ tối đa 30 giây...'
+
+  try {
+    await engineReady()
+
+    const canvas = new OffscreenCanvas(1024, 768)
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#cccccc'
+    ctx.fillRect(0, 0, 1024, 768)
+
+    // Chạy tuần tự trước để lấy mốc so sánh: biết một lời gọi mất bao lâu thì
+    // mới nói được sáu lời gọi là "chậm" hay là "treo".
+    let t = performance.now()
+    await detectAndEmbed(await createImageBitmap(canvas))
+    const single = performance.now() - t
+
+    const bitmaps = await Promise.all(
+      Array.from({ length: 6 }, () => createImageBitmap(canvas)),
+    )
+
+    t = performance.now()
+    const race = await Promise.race([
+      Promise.all(bitmaps.map((b) => detectAndEmbed(b))).then(() => 'xong'),
+      new Promise((r) => setTimeout(() => r('treo'), 30_000)),
+    ])
+    const parallel = performance.now() - t
+
+    if (race === 'treo') {
+      out.className = 'bad'
+      out.textContent = [
+        `Một lời gọi đơn lẻ: ${Math.round(single)}ms`,
+        `Sáu lời gọi song song: KHÔNG XONG sau 30 giây`,
+        '',
+        '✗ ENGINE KHÔNG CHỊU ĐƯỢC LỜI GỌI SONG SONG.',
+        'Phải xếp hàng cho chạy lần lượt thì quét folder mới hoạt động.',
+      ].join('\n')
+    } else {
+      out.className = 'ok'
+      out.textContent = [
+        `Một lời gọi đơn lẻ: ${Math.round(single)}ms`,
+        `Sáu lời gọi song song: ${Math.round(parallel)}ms`,
+        '',
+        '✓ Engine chịu được lời gọi song song.',
+      ].join('\n')
+    }
+  } catch (err) {
+    out.className = 'bad'
+    out.textContent = `✗ Lỗi: ${describe(err)}`
+  }
+
+  btn.disabled = false
+})
+
 // --- 2. So hai ảnh -------------------------------------------------------
 
 function cropToDataUrl(bitmap: ImageBitmap, box: DetectedFace['box']): string {
