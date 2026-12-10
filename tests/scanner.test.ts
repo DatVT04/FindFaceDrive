@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { scanFolder, type ScanDeps, type ScanProgress } from '../src/core/scanner'
 import { ENGINE_VERSION, type DriveFile, type PhotoRecord } from '../src/shared/types'
+import type { FoundImage } from '../src/core/drive-client'
 
 function file(id: string): DriveFile {
   return {
@@ -11,11 +12,31 @@ function file(id: string): DriveFile {
   }
 }
 
+/** Ảnh nằm ngay tại thư mục gốc của lần quét. */
+function found(id: string, ancestors = ['F1'], path = ''): FoundImage {
+  return { file: file(id), ancestors, path }
+}
+
+/** Record đã có trong cache, để thử nhánh bỏ qua. */
+function cached(fileId: string, folderIds = ['F1']): PhotoRecord {
+  return {
+    fileId,
+    folderId: folderIds[0]!,
+    folderIds,
+    folderPath: '',
+    name: `${fileId}.jpg`,
+    modifiedTime: '2026-01-01T00:00:00Z',
+    faces: [],
+    engineVersion: ENGINE_VERSION,
+    scannedAt: 1,
+  }
+}
+
 function deps(over: Partial<ScanDeps> = {}): ScanDeps {
   return {
     listImages: async function* () {
-      yield file('a')
-      yield file('b')
+      yield found('a')
+      yield found('b')
     },
     fetchBitmap: vi.fn().mockResolvedValue({} as ImageBitmap),
     detectFaces: vi.fn().mockResolvedValue([
@@ -26,7 +47,7 @@ function deps(over: Partial<ScanDeps> = {}): ScanDeps {
         embedding: new Float32Array([1, 0]),
       },
     ]),
-    alreadyScanned: async () => new Set<string>(),
+    getRecord: async () => undefined,
     save: vi.fn(async () => {}),
     ...over,
   }
@@ -52,7 +73,7 @@ describe('scanFolder', () => {
   })
 
   it('bỏ qua ảnh đã có trong cache', async () => {
-    const d = deps({ alreadyScanned: async () => new Set(['a']) })
+    const d = deps({ getRecord: async (id) => (id === 'a' ? cached('a') : undefined) })
     await scanFolder('F1', d, () => {})
     expect(d.fetchBitmap).toHaveBeenCalledTimes(1)
     expect(d.save).toHaveBeenCalledTimes(1)
@@ -94,7 +115,7 @@ describe('scanFolder', () => {
 
   it('đếm số ảnh bỏ qua vào trường skipped', async () => {
     const progress: ScanProgress[] = []
-    const d = deps({ alreadyScanned: async () => new Set(['a']) })
+    const d = deps({ getRecord: async (id) => (id === 'a' ? cached('a') : undefined) })
     await scanFolder('F1', d, (p) => progress.push(p))
     expect(progress.at(-1)!.skipped).toBe(1)
     expect(progress.at(-1)!.total).toBe(1)
@@ -115,7 +136,7 @@ describe('scanFolder', () => {
     const ac = new AbortController()
     const d = deps({
       listImages: async function* () {
-        for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) yield file(id)
+        for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) yield found(id)
       },
       fetchBitmap: vi.fn(async () => {
         ac.abort()
@@ -157,5 +178,73 @@ describe('scanFolder báo lý do lỗi', () => {
     const progress: ScanProgress[] = []
     await scanFolder('F1', deps(), (p) => progress.push(p))
     expect(progress.at(-1)!.firstError).toBeUndefined()
+  })
+})
+
+describe('scanFolder quét cả thư mục con', () => {
+  it('lưu chuỗi thư mục cha vào folderIds', async () => {
+    const saved: PhotoRecord[] = []
+    const d = deps({
+      listImages: async function* () {
+        yield found('a', ['DAY1', 'GOC'], 'DAY 1')
+      },
+      save: async (r) => {
+        saved.push(r)
+      },
+    })
+    await scanFolder('GOC', d, () => {})
+    expect(saved[0]!.folderId).toBe('DAY1')
+    expect(saved[0]!.folderIds).toEqual(['DAY1', 'GOC'])
+    expect(saved[0]!.folderPath).toBe('DAY 1')
+  })
+
+  it('ảnh đã quét từ thư mục con được gắn thêm thư mục cha, không tải lại', async () => {
+    const saved: PhotoRecord[] = []
+    const d = deps({
+      listImages: async function* () {
+        yield found('a', ['DAY1', 'GOC'], 'DAY 1')
+      },
+      // Lần trước người dùng đứng ngay trong DAY1 mà quét.
+      getRecord: async (id) => (id === 'a' ? cached('a', ['DAY1']) : undefined),
+      save: async (r) => {
+        saved.push(r)
+      },
+    })
+    await scanFolder('GOC', d, () => {})
+
+    expect(d.fetchBitmap).not.toHaveBeenCalled()
+    expect(saved).toHaveLength(1)
+    expect(saved[0]!.folderIds).toEqual(['DAY1', 'GOC'])
+  })
+
+  it('không ghi lại gì khi thư mục cha đã có sẵn trong folderIds', async () => {
+    const d = deps({
+      listImages: async function* () {
+        yield found('a', ['DAY1', 'GOC'], 'DAY 1')
+      },
+      getRecord: async () => cached('a', ['DAY1', 'GOC']),
+    })
+    await scanFolder('GOC', d, () => {})
+    expect(d.save).not.toHaveBeenCalled()
+  })
+
+  it('đếm số thư mục đã duyệt qua', async () => {
+    const progress: ScanProgress[] = []
+    const d = deps({
+      listImages: async function* () {
+        yield found('a', ['GOC'], '')
+        yield found('b', ['DAY1', 'GOC'], 'DAY 1')
+        yield found('c', ['DAY2', 'GOC'], 'DAY 2')
+      },
+    })
+    await scanFolder('GOC', d, (p) => progress.push(p))
+    expect(progress.at(-1)!.folders).toBe(3)
+  })
+
+  it('báo listing=true khi còn đang liệt kê và false khi đã xong', async () => {
+    const progress: ScanProgress[] = []
+    await scanFolder('F1', deps(), (p) => progress.push(p))
+    expect(progress.some((p) => p.listing)).toBe(true)
+    expect(progress.at(-1)!.listing).toBe(false)
   })
 })

@@ -26,8 +26,20 @@ export interface StoredFace {
 
 export interface PhotoRecord {
   fileId: string
+  /** Thư mục trực tiếp chứa ảnh. */
   folderId: string
+  /**
+   * folderId của thư mục chứa ảnh và của mọi thư mục cha đã biết, tính ngược
+   * lên tới gốc của lần quét.
+   *
+   * Nhờ danh sách này mà mở thư mục cha hay mở đúng thư mục con đều tìm ra ảnh,
+   * không phải quét lại. Nếu chỉ lưu một folderId thì quét từ ngoài xong vào
+   * trong sẽ thấy trống trơn, và ngược lại.
+   */
+  folderIds: string[]
   name: string
+  /** Đường dẫn thư mục tính từ gốc lần quét, ví dụ "DAY 1/Check In". Rỗng nếu ảnh nằm ngay ở gốc. */
+  folderPath: string
   modifiedTime: string
   faces: StoredFace[]
   engineVersion: string
@@ -37,6 +49,8 @@ export interface PhotoRecord {
 export interface Match {
   fileId: string
   name: string
+  /** Thư mục con chứa ảnh, để phân biệt khi quét nhiều ngày cùng lúc. Rỗng nếu ở ngay gốc. */
+  folderPath: string
   /** Cosine similarity cao nhất trong số các mặt của ảnh này. */
   score: number
   box: [number, number, number, number]

@@ -14,6 +14,8 @@ function record(fileId: string, faces: StoredFace[]): PhotoRecord {
   return {
     fileId,
     folderId: 'F',
+    folderIds: ['F'],
+    folderPath: '',
     name: `${fileId}.jpg`,
     modifiedTime: '',
     faces,

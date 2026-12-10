@@ -67,7 +67,9 @@ export function createResultsGrid(root: Document): ResultsGrid {
       for (const [index, m] of matches.entries()) {
         const tile = root.createElement('div')
         tile.className = 'result-tile'
-        tile.title = m.name
+        // Quét cả thư mục con thì kết quả trộn nhiều ngày; chỉ mỗi tên file
+        // không đủ để biết tấm này thuộc buổi nào.
+        tile.title = m.folderPath ? `${m.folderPath}/${m.name}` : m.name
         tile.dataset.fileId = m.fileId
 
         const img = new Image()
@@ -91,6 +93,15 @@ export function createResultsGrid(root: Document): ResultsGrid {
         })
 
         tile.append(img, score, view)
+
+        if (m.folderPath) {
+          const where = root.createElement('span')
+          where.className = 'folder-tag'
+          // Chỉ tầng cuối: đường dẫn đầy đủ không vừa một ô ảnh nhỏ, mà tên
+          // thư mục trong cùng mới là thứ phân biệt được.
+          where.textContent = m.folderPath.split('/').pop()!
+          tile.appendChild(where)
+        }
         tile.addEventListener('click', () => {
           const nowUnselected = !tile.classList.contains('unselected')
           tile.classList.toggle('unselected', nowUnselected)

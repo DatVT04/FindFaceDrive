@@ -3,10 +3,32 @@ import { fetchOriginal } from './drive-client'
 import { mapWithLimit } from '../shared/concurrency'
 import type { Match } from '../shared/types'
 
+/**
+ * Bỏ những ký tự Windows không cho đặt tên thư mục. Tên thư mục trên Drive
+ * thoải mái hơn nhiều, mà một ký tự lạ là cả file ZIP không giải nén được.
+ */
+function safeSegment(segment: string): string {
+  return segment.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/, '').trim()
+}
+
+/**
+ * Đường dẫn của ảnh bên trong file ZIP. Quét cả thư mục con thì ảnh nhiều ngày
+ * dồn về một chỗ, tên lại hay trùng nhau (DSC_0001.jpg ngày nào cũng có). Xếp
+ * lại theo đúng thư mục trên Drive thì vừa hết trùng vừa biết tấm nào của buổi nào.
+ */
+export function zipPath(m: Pick<Match, 'name' | 'folderPath'>): string {
+  if (!m.folderPath) return m.name
+  const dir = m.folderPath.split('/').map(safeSegment).filter(Boolean).join('/')
+  return dir ? `${dir}/${m.name}` : m.name
+}
+
 /** Thêm hậu tố (2), (3)... vì Drive cho trùng tên trong cùng folder, ZIP thì không. */
 function uniqueName(name: string, used: Set<string>): string {
   if (!used.has(name)) return name
-  const dot = name.lastIndexOf('.')
+  // Chỉ tìm phần mở rộng trong tên file, không tính dấu chấm nằm ở tên thư mục.
+  const slash = name.lastIndexOf('/')
+  const dotInBase = name.slice(slash + 1).lastIndexOf('.')
+  const dot = dotInBase === -1 ? -1 : slash + 1 + dotInBase
   const stem = dot === -1 ? name : name.slice(0, dot)
   const ext = dot === -1 ? '' : name.slice(dot)
   let n = 2
@@ -38,7 +60,7 @@ export async function downloadAsZip(
     try {
       const blob = await fetchOriginal(m.fileId, token)
       const bytes = new Uint8Array(await blob.arrayBuffer())
-      const name = uniqueName(m.name, used)
+      const name = uniqueName(zipPath(m), used)
       used.add(name)
       files[name] = [bytes, { level: 0 }]
       done++

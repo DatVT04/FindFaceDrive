@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { listImages, fetchImageBlob, extractDriveErrorMessage } from '../src/core/drive-client'
+import {
+  listImages,
+  listImagesDeep,
+  fetchImageBlob,
+  extractDriveErrorMessage,
+} from '../src/core/drive-client'
 import type { DriveFile } from '../src/shared/types'
 
 function jsonResponse(body: unknown) {
@@ -172,5 +177,112 @@ describe('extractDriveErrorMessage', () => {
 
   it('giữ nguyên văn khi JSON không có trường error', () => {
     expect(extractDriveErrorMessage('{"foo":1}')).toBe('{"foo":1}')
+  })
+})
+
+describe('listImagesDeep', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /**
+   * Giả lập Drive từ một cây mô tả sẵn. Phân biệt lời gọi lấy ảnh với lời gọi
+   * lấy thư mục con bằng chính câu truy vấn, như Drive thật.
+   */
+  function fakeDrive(tree: Record<string, { images: string[]; folders: [string, string][] }>) {
+    return vi.fn(async (url: string) => {
+      const q = new URL(url).searchParams.get('q')!
+      const parent = /'([^']+)' in parents/.exec(q)![1]!
+      const node = tree[parent] ?? { images: [], folders: [] }
+
+      if (q.includes('application/vnd.google-apps.folder')) {
+        return jsonResponse({ files: node.folders.map(([id, name]) => ({ id, name })) })
+      }
+      return jsonResponse({
+        files: node.images.map((id) => ({
+          id,
+          name: `${id}.jpg`,
+          mimeType: 'image/jpeg',
+          modifiedTime: '2026-01-01T00:00:00Z',
+        })),
+      })
+    })
+  }
+
+  it('lấy ảnh ở cả thư mục gốc lẫn thư mục con', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeDrive({
+        GOC: { images: ['g1'], folders: [['DAY1', 'DAY 1'], ['DAY2', 'DAY 2']] },
+        DAY1: { images: ['a'], folders: [] },
+        DAY2: { images: ['b'], folders: [] },
+      }),
+    )
+
+    const out = []
+    for await (const f of listImagesDeep('GOC', 'TOKEN')) out.push(f)
+
+    expect(out.map((f) => f.file.id)).toEqual(['g1', 'a', 'b'])
+  })
+
+  it('gắn đường dẫn và chuỗi thư mục cha cho ảnh ở tầng sâu', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeDrive({
+        GOC: { images: [], folders: [['DAY1', 'DAY 1']] },
+        DAY1: { images: [], folders: [['CI', 'Check In']] },
+        CI: { images: ['x'], folders: [] },
+      }),
+    )
+
+    const out = []
+    for await (const f of listImagesDeep('GOC', 'TOKEN')) out.push(f)
+
+    expect(out).toHaveLength(1)
+    expect(out[0]!.path).toBe('DAY 1/Check In')
+    expect(out[0]!.ancestors).toEqual(['CI', 'DAY1', 'GOC'])
+  })
+
+  it('ảnh ngay tại gốc có đường dẫn rỗng', async () => {
+    vi.stubGlobal('fetch', fakeDrive({ GOC: { images: ['x'], folders: [] } }))
+
+    const out = []
+    for await (const f of listImagesDeep('GOC', 'TOKEN')) out.push(f)
+
+    expect(out[0]!.path).toBe('')
+    expect(out[0]!.ancestors).toEqual(['GOC'])
+  })
+
+  it('không đi vào cùng một thư mục hai lần', async () => {
+    // Shortcut trỏ ngược lên trên: không chặn thì quét lặp vô tận.
+    vi.stubGlobal(
+      'fetch',
+      fakeDrive({
+        GOC: { images: [], folders: [['A', 'A']] },
+        A: { images: ['x'], folders: [['GOC', 'quay lại gốc'], ['A', 'chính nó']] },
+      }),
+    )
+
+    const out = []
+    for await (const f of listImagesDeep('GOC', 'TOKEN')) out.push(f)
+
+    expect(out.map((f) => f.file.id)).toEqual(['x'])
+  })
+
+  it('báo tên thư mục đang duyệt qua onFolder', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeDrive({
+        GOC: { images: [], folders: [['DAY1', 'DAY 1']] },
+        DAY1: { images: ['x'], folders: [] },
+      }),
+    )
+
+    const seen: string[] = []
+    for await (const _ of listImagesDeep('GOC', 'TOKEN', (p) => seen.push(p))) {
+      // chỉ cần chạy hết
+    }
+
+    expect(seen).toEqual(['', 'DAY 1'])
   })
 })

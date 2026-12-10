@@ -77,6 +77,105 @@ export async function* listImages(
   } while (pageToken)
 }
 
+/** Thư mục con trực tiếp của một thư mục. */
+async function* listSubfolders(
+  folderId: string,
+  token: string,
+): AsyncGenerator<{ id: string; name: string }> {
+  let pageToken: string | undefined
+
+  do {
+    const params = new URLSearchParams({
+      q:
+        `'${folderId}' in parents and ` +
+        `mimeType='application/vnd.google-apps.folder' and trashed=false`,
+      pageSize: '1000',
+      fields: 'nextPageToken,files(id,name)',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+      orderBy: 'name',
+    })
+    if (pageToken) params.set('pageToken', pageToken)
+
+    const res = await fetch(`${API}?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) throw await driveError(res)
+
+    const body = (await res.json()) as {
+      nextPageToken?: string
+      files?: { id: string; name: string }[]
+    }
+
+    for (const f of body.files ?? []) yield f
+    pageToken = body.nextPageToken
+  } while (pageToken)
+}
+
+/** Một ảnh tìm được, kèm chỗ đứng của nó trong cây thư mục. */
+export interface FoundImage {
+  file: DriveFile
+  /**
+   * Thư mục chứa ảnh rồi lần lượt các thư mục cha, phần tử cuối là gốc lần quét.
+   * Ảnh nằm ngay ở gốc thì mảng chỉ có một phần tử.
+   */
+  ancestors: string[]
+  /** Đường dẫn hiển thị tính từ gốc, ví dụ "DAY 1/Check In". Rỗng nếu ở ngay gốc. */
+  path: string
+}
+
+/**
+ * Giới hạn chiều sâu. Thư mục ảnh sự kiện hiếm khi quá ba bốn tầng; đặt mức này
+ * để một cấu trúc bất thường không biến thành hàng nghìn lượt gọi API.
+ */
+const MAX_DEPTH = 8
+
+/**
+ * Liệt kê ảnh trong thư mục VÀ mọi thư mục con.
+ *
+ * Người dùng thường đứng ở thư mục sự kiện ngoài cùng, bên trong chia theo ngày
+ * hay theo buổi. Chỉ quét đúng một tầng thì đứng ở ngoài sẽ không ra ảnh nào mà
+ * cũng chẳng báo gì — trông hệt như extension hỏng.
+ *
+ * Duyệt theo chiều rộng để ảnh ở ngay gốc ra trước, và báo tên thư mục qua
+ * onFolder để giao diện cho thấy nó đang đi tới đâu thay vì đứng im.
+ */
+export async function* listImagesDeep(
+  rootId: string,
+  token: string,
+  onFolder?: (path: string, count: number) => void,
+): AsyncGenerator<FoundImage> {
+  // Shortcut hoặc thư mục được chia sẻ chéo có thể tạo vòng lặp; đi hai lần vào
+  // cùng một thư mục là quét lặp vô tận.
+  const seen = new Set<string>([rootId])
+  const queue: { id: string; path: string; ancestors: string[] }[] = [
+    { id: rootId, path: '', ancestors: [rootId] },
+  ]
+  let visited = 0
+
+  while (queue.length > 0) {
+    const node = queue.shift()!
+    visited++
+    onFolder?.(node.path, visited)
+
+    for await (const file of listImages(node.id, token)) {
+      yield { file, ancestors: node.ancestors, path: node.path }
+    }
+
+    if (node.ancestors.length >= MAX_DEPTH) continue
+
+    for await (const sub of listSubfolders(node.id, token)) {
+      if (seen.has(sub.id)) continue
+      seen.add(sub.id)
+      queue.push({
+        id: sub.id,
+        path: node.path ? `${node.path}/${sub.name}` : sub.name,
+        ancestors: [sub.id, ...node.ancestors],
+      })
+    }
+  }
+}
+
 /**
  * Tải ảnh ở cỡ vừa để nhận diện. Ba tầng dự phòng vì thumbnailLink của Drive
  * hết hạn sau vài giờ và đôi khi bị chặn CORS.

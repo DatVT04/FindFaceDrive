@@ -43,10 +43,27 @@ export function createScanPanel(root: Document): ScanPanel {
 
     update(p) {
       box.hidden = false
+
+      // Lúc còn đang liệt kê, total vẫn đang tăng nên tỉ lệ phần trăm là vô
+      // nghĩa; cho thanh chạy không xác định thay vì nhảy lung tung.
+      if (p.listing) {
+        fill.style.width = '100%'
+        if (p.folders === 0) {
+          status.textContent = 'Đang mở thư mục trên Drive...'
+          return
+        }
+        const where = p.currentFolder ? ` — ${p.currentFolder}` : ''
+        status.textContent =
+          `Đang tìm ảnh trong ${p.folders} thư mục${where}... ` +
+          `thấy ${p.total + p.skipped} ảnh`
+        return
+      }
+
       const pct = p.total === 0 ? 100 : Math.round(((p.done + p.failed) * 100) / p.total)
       fill.style.width = `${pct}%`
 
       const parts = [`${p.done + p.failed}/${p.total} ảnh`]
+      if (p.folders > 1) parts.push(`${p.folders} thư mục`)
       if (p.skipped > 0) parts.push(`${p.skipped} đã quét trước đó`)
       if (p.failed > 0) parts.push(`${p.failed} lỗi`)
       // Một con số lỗi trần trụi không giúp sửa được gì; kèm luôn lý do đầu tiên.

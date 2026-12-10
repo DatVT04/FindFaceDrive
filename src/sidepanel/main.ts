@@ -1,6 +1,6 @@
 import { getToken, withToken } from '../core/auth'
 import { openCache, type PhotoCache } from '../core/cache'
-import { listImages, fetchImageBlob } from '../core/drive-client'
+import { listImagesDeep, fetchImageBlob } from '../core/drive-client'
 import type { PreviewData } from '../content/preview-overlay'
 import { buildQuery, rank, DEFAULT_THRESHOLD } from '../core/matcher'
 import { scanFolder } from '../core/scanner'
@@ -126,13 +126,13 @@ async function runScan(): Promise<void> {
     await scanFolder(
       folderId,
       {
-        listImages: (id) => listImages(id, token),
+        listImages: (id) => listImagesDeep(id, token),
         fetchBitmap: async (file) => {
           const blob = await fetchImageBlob(file, token, DETECT_SIZE)
           return createImageBitmap(blob)
         },
         detectFaces,
-        alreadyScanned: (id) => cache.scannedFileIds(id),
+        getRecord: (fileId) => cache.get(fileId),
         save: (record) => cache.put(record),
       },
       (p) => {
@@ -289,7 +289,14 @@ async function setFolder(found: { id: string; label: string } | null): Promise<v
   // Chỉ hiện thanh tiến độ khi thật sự đã có gì đó được quét. Trước đây nó
   // hiện "0/0 ảnh" với thanh đầy ngay khi chưa làm gì, trông như vừa quét xong.
   if (records.length > 0) {
-    scanPanel.update({ total: records.length, done: records.length, failed: 0, skipped: 0 })
+    scanPanel.update({
+      total: records.length,
+      done: records.length,
+      failed: 0,
+      skipped: 0,
+      folders: new Set(records.map((r) => r.folderPath ?? '')).size,
+      listing: false,
+    })
   } else {
     scanPanel.resetProgress()
   }

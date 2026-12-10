@@ -6,6 +6,8 @@ function rec(boxes: [number, number, number, number][]): PhotoRecord {
   return {
     fileId: Math.random().toString(36).slice(2),
     folderId: 'f',
+    folderIds: ['f'],
+    folderPath: '',
     name: 'x.jpg',
     modifiedTime: '',
     engineVersion: 'v1',

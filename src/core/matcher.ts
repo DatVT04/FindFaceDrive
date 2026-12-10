@@ -78,7 +78,13 @@ export function rank(
     }
 
     if (bestBox !== null && best >= threshold) {
-      matches.push({ fileId: rec.fileId, name: rec.name, score: best, box: bestBox })
+      matches.push({
+        fileId: rec.fileId,
+        name: rec.name,
+        folderPath: rec.folderPath ?? '',
+        score: best,
+        box: bestBox,
+      })
     }
   }
 

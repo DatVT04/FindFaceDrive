@@ -140,6 +140,21 @@ button {
   border-radius: 3px;
 }
 
+.result-tile .folder-tag {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  max-width: calc(100% - 44px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
 .view-btn {
   position: absolute;
   top: 4px;
