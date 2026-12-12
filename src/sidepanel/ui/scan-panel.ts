@@ -5,6 +5,8 @@ export interface ScanPanel {
   onStop(handler: () => void): void
   setFolderLabel(text: string): void
   setBusy(busy: boolean): void
+  /** Thư mục đang mở đã có dữ liệu quét hay chưa — nút quét đổi vai theo đó. */
+  setHasData(has: boolean): void
   update(p: ScanProgress): void
   resetProgress(): void
 }
@@ -16,6 +18,13 @@ export function createScanPanel(root: Document): ScanPanel {
   const fill = root.getElementById('scan-bar-fill') as HTMLElement
   const status = root.getElementById('scan-status') as HTMLElement
   const label = root.getElementById('folder-label') as HTMLElement
+  const hint = root.getElementById('empty-hint') as HTMLElement
+
+  /** Lời dẫn chỉ có nghĩa khi chưa có gì để xem. */
+  function showBox(visible: boolean): void {
+    box.hidden = !visible
+    hint.hidden = visible
+  }
 
   return {
     onScan(handler) {
@@ -32,17 +41,29 @@ export function createScanPanel(root: Document): ScanPanel {
     setBusy(busy) {
       scanBtn.disabled = busy
       stopBtn.hidden = !busy
-      if (busy) box.hidden = false
+      box.classList.toggle('is-busy', busy)
+      if (busy) showBox(true)
+    },
+
+    setHasData(has) {
+      // Đã quét rồi thì nút lùi về vai phụ: bấm lần nữa chỉ quét những ảnh
+      // mới thêm, không phải việc chính của màn hình nữa.
+      scanBtn.textContent = has ? 'Quét ảnh mới' : 'Quét thư mục'
+      scanBtn.title = has ? 'Chỉ quét những ảnh chưa quét lần trước' : ''
+      scanBtn.classList.toggle('accent', !has)
+      scanBtn.classList.toggle('ghost', has)
     },
 
     resetProgress() {
-      box.hidden = true
+      showBox(false)
+      box.classList.remove('has-failed')
       fill.style.width = '0'
       status.textContent = ''
     },
 
     update(p) {
-      box.hidden = false
+      showBox(true)
+      box.classList.toggle('has-failed', p.failed > 0)
 
       // Lúc còn đang liệt kê, total vẫn đang tăng nên tỉ lệ phần trăm là vô
       // nghĩa; cho thanh chạy không xác định thay vì nhảy lung tung.

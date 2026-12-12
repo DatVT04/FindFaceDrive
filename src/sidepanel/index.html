@@ -6,52 +6,80 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header>
-      <h1>FindFaceDrive</h1>
-      <p id="folder-label" class="muted">Chưa chọn folder</p>
+    <header class="top">
+      <div class="brand">
+        <strong>FINDFACEDRIVE</strong>
+        <span id="folder-label">Chưa chọn folder</span>
+      </div>
+      <div class="top-actions">
+        <button id="stop-btn" class="ghost" hidden>Dừng</button>
+        <button id="scan-btn" class="accent">Quét thư mục</button>
+      </div>
     </header>
 
-    <section id="scan-section">
-      <button id="scan-btn" class="primary">Quét folder</button>
-      <button id="stop-btn" class="secondary" hidden>Dừng</button>
-      <div id="scan-progress" hidden>
-        <div class="bar"><div id="scan-bar-fill"></div></div>
-        <p id="scan-status" class="muted"></p>
+    <div id="scan-progress" class="status" hidden>
+      <div class="status-line">
+        <span class="dot"></span>
+        <p id="scan-status"></p>
       </div>
-    </section>
+      <div class="bar"><div id="scan-bar-fill"></div></div>
+    </div>
+
+    <p id="empty-hint" class="hint">
+      Mở thư mục ảnh sự kiện trên Drive rồi bấm <b>Quét thư mục</b>. Ảnh trong các thư mục con
+      bên trong cũng được quét luôn.
+    </p>
 
     <section id="coverage-section" hidden>
       <details>
         <summary id="coverage-summary"></summary>
-        <div id="coverage-detail" class="muted"></div>
+        <div id="coverage-detail"></div>
       </details>
     </section>
 
-    <section id="sample-section" hidden>
-      <h2>Ảnh mẫu của khách</h2>
-      <div id="drop-zone">Kéo thả 1–2 ảnh vào đây, hoặc bấm để chọn</div>
-      <input id="file-input" type="file" accept="image/*" multiple hidden />
+    <p id="error" class="error" hidden></p>
+
+    <section id="sample-section" class="tools" hidden>
+      <div class="field">
+        <span class="label">Khách</span>
+        <div class="samples">
+          <div id="sample-thumbs"></div>
+          <div id="drop-zone" role="button" tabindex="0" title="Thêm ảnh mẫu của cùng khách này">
+            <span class="zone-text">Kéo thả 1–5 ảnh mẫu của cùng một khách vào đây, hoặc bấm để chọn</span>
+            <span class="zone-plus">+</span>
+          </div>
+        </div>
+        <input id="file-input" type="file" accept="image/*" multiple hidden />
+      </div>
       <div id="face-choices" hidden>
-        <p class="muted">Ảnh mẫu có nhiều người. Bấm chọn đúng khách:</p>
+        <p class="note">Ảnh mẫu có nhiều người. Bấm chọn đúng khách:</p>
         <div id="face-choice-list"></div>
       </div>
     </section>
 
     <section id="results-section" hidden>
-      <div class="row">
-        <label for="threshold">Độ chặt: <span id="threshold-value"></span></label>
-        <input id="threshold" type="range" min="0.15" max="0.75" step="0.01" />
+      <div class="tools">
+        <div class="field">
+          <label class="label" for="threshold">Độ chặt</label>
+          <input id="threshold" type="range" min="0.15" max="0.75" step="0.01" />
+          <span id="threshold-value" class="mono"></span>
+        </div>
       </div>
-      <div class="row">
-        <span id="result-count" class="muted"></span>
+      <div class="count-row">
+        <span id="result-count"></span>
         <button id="select-all" class="link">Chọn tất cả</button>
         <button id="select-none" class="link">Bỏ chọn</button>
       </div>
       <div id="results-grid"></div>
-      <button id="download-btn" class="primary">Tải ZIP các ảnh đã chọn</button>
+      <div class="foot">
+        <small>Ảnh gốc, giữ nguyên thư mục</small>
+        <button id="download-btn" class="accent">Tải ảnh</button>
+      </div>
     </section>
 
-    <p id="error" class="error" hidden></p>
+    <footer class="credit">
+      FindFaceDrive <span id="app-version"></span> · Tác giả <b>VuxD4t</b>
+    </footer>
 
     <script type="module" src="main.js"></script>
   </body>

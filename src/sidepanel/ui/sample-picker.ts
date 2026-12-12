@@ -7,6 +7,10 @@ export interface SamplePicker {
     onPick: (index: number) => void,
   ): void
   hideFaceChoices(): void
+  /** Hiện khuôn mặt đang dùng làm mẫu, để người dùng biết mình đang tìm ai. */
+  showSamples(thumbUrls: string[]): void
+  /** Bấm vào một ảnh mẫu để bỏ nó đi. */
+  onRemoveSample(handler: (index: number) => void): void
   reset(): void
 }
 
@@ -15,10 +19,19 @@ export function createSamplePicker(root: Document): SamplePicker {
   const input = root.getElementById('file-input') as HTMLInputElement
   const choices = root.getElementById('face-choices') as HTMLElement
   const list = root.getElementById('face-choice-list') as HTMLElement
+  const section = root.getElementById('sample-section') as HTMLElement
+  const thumbs = root.getElementById('sample-thumbs') as HTMLElement
 
   let handler: ((files: File[]) => void) | null = null
+  let removeHandler: ((index: number) => void) | null = null
 
   zone.addEventListener('click', () => input.click())
+  zone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      input.click()
+    }
+  })
 
   zone.addEventListener('dragover', (e) => {
     e.preventDefault()
@@ -63,9 +76,29 @@ export function createSamplePicker(root: Document): SamplePicker {
       choices.hidden = true
     },
 
+    showSamples(thumbUrls) {
+      thumbs.replaceChildren(
+        ...thumbUrls.map((url, index) => {
+          const img = new Image()
+          img.src = url
+          img.alt = 'Ảnh mẫu của khách'
+          img.title = 'Bấm để bỏ ảnh mẫu này'
+          img.addEventListener('click', () => removeHandler?.(index))
+          return img
+        }),
+      )
+      section.classList.toggle('has-samples', thumbUrls.length > 0)
+    },
+
+    onRemoveSample(h) {
+      removeHandler = h
+    },
+
     reset() {
       list.replaceChildren()
       choices.hidden = true
+      thumbs.replaceChildren()
+      section.classList.remove('has-samples')
     },
   }
 }

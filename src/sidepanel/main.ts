@@ -29,6 +29,12 @@ let cache: PhotoCache
 let folderId: string | null = null
 let records: PhotoRecord[] = []
 let query: Float32Array | null = null
+/** Ảnh mẫu đang dùng, tất cả là của cùng một khách. */
+let samples: { embedding: Float32Array; thumbUrl: string }[] = []
+let threshold = DEFAULT_THRESHOLD
+
+/** Quá số này độ chính xác không tăng thêm, chỉ làm hàng ảnh mẫu rối đi. */
+const MAX_SAMPLES = 5
 let abort: AbortController | null = null
 let loggedFirstError = false
 
@@ -148,7 +154,8 @@ async function runScan(): Promise<void> {
     )
 
     records = await cache.getByFolder(folderId)
-    sampleSection.hidden = false
+    sampleSection.hidden = records.length === 0
+    scanPanel.setHasData(records.length > 0)
     refreshCoverage()
   } catch (err) {
     showError(`Quét thất bại: ${describe(err)}`)
@@ -164,12 +171,19 @@ async function handleSampleFiles(files: File[]): Promise<void> {
   clearError()
   samplePicker.hideFaceChoices()
 
+  const room = MAX_SAMPLES - samples.length
+  if (room <= 0) {
+    return showError(
+      `Đã đủ ${MAX_SAMPLES} ảnh mẫu. Bấm vào một ảnh mẫu để bỏ nó đi rồi thêm ảnh khác.`,
+    )
+  }
+
   const crops: ImageBitmap[] = []
   try {
     await workerReady
     const perFile: { faces: DetectedFace[]; bitmap: ImageBitmap }[] = []
 
-    for (const file of files.slice(0, 2)) {
+    for (const file of files.slice(0, room)) {
       const forDetect = await createImageBitmap(file)
       // detectFaces chuyển quyền sở hữu bitmap sang worker, nên cần một bản
       // thứ hai giữ lại ở đây để cắt ảnh cho người dùng chọn mặt.
@@ -183,24 +197,29 @@ async function handleSampleFiles(files: File[]): Promise<void> {
       return showError('Ảnh mẫu không rõ mặt. Hãy chọn ảnh khác thấy rõ khuôn mặt hơn.')
     }
 
-    // Ảnh mẫu nào cũng chỉ có đúng một mặt: dùng luôn, không cần hỏi.
-    if (perFile.every((p) => p.faces.length === 1)) {
-      applyQuery(perFile.map((p) => p.faces[0]!.embedding))
-      return
+    // Ảnh chỉ có đúng một mặt thì dùng luôn, không cần hỏi.
+    for (const p of perFile) {
+      if (p.faces.length !== 1) continue
+      const face = p.faces[0]!
+      samples.push({ embedding: face.embedding, thumbUrl: cropFaceToDataUrl(p.bitmap, face.box) })
     }
+    syncSamples()
 
-    // Có ảnh nhiều mặt: hỏi người dùng đâu là khách, dựa trên ảnh mẫu đầu tiên.
-    const first = perFile[0]!
-    samplePicker.showFaceChoices(
-      first.faces.map((face) => ({
-        face,
-        thumbUrl: cropFaceToDataUrl(first.bitmap, face.box),
-      })),
-      (index) => {
-        applyQuery([first.faces[index]!.embedding])
-        samplePicker.hideFaceChoices()
-      },
-    )
+    // Ảnh nhiều mặt: hỏi người dùng đâu là khách. Mỗi lần chỉ hỏi một ảnh.
+    const crowded = perFile.find((p) => p.faces.length > 1)
+    if (!crowded) return
+
+    // Cắt sẵn ở đây: tới lúc người dùng bấm chọn thì bitmap đã bị đóng rồi.
+    const choices = crowded.faces.map((face) => ({
+      face,
+      thumbUrl: cropFaceToDataUrl(crowded.bitmap, face.box),
+    }))
+    samplePicker.showFaceChoices(choices, (index) => {
+      const picked = choices[index]!
+      samples.push({ embedding: picked.face.embedding, thumbUrl: picked.thumbUrl })
+      syncSamples()
+      samplePicker.hideFaceChoices()
+    })
   } catch (err) {
     showError(`Không xử lý được ảnh mẫu: ${describe(err)}`)
   } finally {
@@ -209,10 +228,23 @@ async function handleSampleFiles(files: File[]): Promise<void> {
   }
 }
 
-function applyQuery(embeddings: Float32Array[]): void {
-  query = buildQuery(embeddings)
-  resultsGrid.setThreshold(DEFAULT_THRESHOLD)
-  refreshResults(DEFAULT_THRESHOLD)
+/**
+ * Dựng lại truy vấn từ các ảnh mẫu đang có. Mọi ảnh mẫu được coi là CÙNG MỘT
+ * người: các vector được gộp làm một, nên trộn ảnh của hai người khác nhau sẽ
+ * ra một "khuôn mặt trung bình" không giống ai.
+ */
+function syncSamples(): void {
+  samplePicker.showSamples(samples.map((s) => s.thumbUrl))
+
+  if (samples.length === 0) {
+    query = null
+    resultsGrid.hide()
+    return
+  }
+
+  query = buildQuery(samples.map((s) => s.embedding))
+  resultsGrid.setThreshold(threshold)
+  refreshResults(threshold)
   resultsGrid.show()
 }
 
@@ -270,11 +302,15 @@ async function setFolder(found: { id: string; label: string } | null): Promise<v
 
   folderId = found?.id ?? null
   query = null
+  samples = []
+  threshold = DEFAULT_THRESHOLD
   resultsGrid.hide()
   samplePicker.reset()
 
   if (!folderId) {
     scanPanel.setFolderLabel('Chưa mở folder nào trên Drive')
+    scanPanel.setHasData(false)
+    scanPanel.resetProgress()
     sampleSection.hidden = true
     coverageSection.hidden = true
     records = []
@@ -284,6 +320,7 @@ async function setFolder(found: { id: string; label: string } | null): Promise<v
   scanPanel.setFolderLabel(found!.label)
   records = await cache.getByFolder(folderId)
   sampleSection.hidden = records.length === 0
+  scanPanel.setHasData(records.length > 0)
   refreshCoverage()
 
   // Chỉ hiện thanh tiến độ khi thật sự đã có gì đó được quét. Trước đây nó
@@ -332,6 +369,9 @@ function refreshCoverage(): void {
 }
 
 async function init(): Promise<void> {
+  const versionEl = document.getElementById('app-version')
+  if (versionEl) versionEl.textContent = `v${chrome.runtime.getManifest().version}`
+
   cache = await openCache()
   await syncFolder()
 
@@ -359,6 +399,10 @@ async function init(): Promise<void> {
   scanPanel.onScan(() => void runScan())
   scanPanel.onStop(() => abort?.abort())
   samplePicker.onFiles((files) => void handleSampleFiles(files))
+  samplePicker.onRemoveSample((index) => {
+    samples.splice(index, 1)
+    syncSamples()
+  })
   
 // --- Xem ảnh to trên trang Drive ----------------------------------------
 
@@ -440,7 +484,10 @@ chrome.runtime.onMessage.addListener((msg: { type: string; delta?: number }) => 
 
 resultsGrid.onOpen((index) => void openPreview(index))
 
-resultsGrid.onThresholdChange(refreshResults)
+resultsGrid.onThresholdChange((value) => {
+  threshold = value
+  refreshResults(value)
+})
   resultsGrid.onDownload((selected) => void handleDownload(selected))
 
   // Nếu engine không khởi tạo được thì báo ngay, đừng để người dùng bấm quét

@@ -31,6 +31,7 @@ export function createResultsGrid(root: Document): ResultsGrid {
   let current: Match[] = []
   const unselected = new Set<string>()
   let openHandler: ((index: number) => void) | null = null
+  let downloading = false
 
   function tileFor(fileId: string): HTMLElement | null {
     return grid.querySelector(`[data-file-id="${fileId}"]`)
@@ -38,8 +39,11 @@ export function createResultsGrid(root: Document): ResultsGrid {
 
   function refreshCount(): void {
     const n = current.length - unselected.size
-    count.textContent = `${n}/${current.length} ảnh đã chọn`
+    count.textContent = `${n}/${current.length} đã chọn`
+    // Đang tải thì nút đang hiện tiến độ, đừng ghi đè.
+    if (downloading) return
     downloadBtn.disabled = n === 0
+    downloadBtn.textContent = n === 0 ? 'Chưa chọn ảnh' : `Tải ${n} ảnh`
   }
 
   function setAll(selected: boolean): void {
@@ -153,8 +157,9 @@ export function createResultsGrid(root: Document): ResultsGrid {
     },
 
     setDownloading(busy) {
+      downloading = busy
       downloadBtn.disabled = busy
-      if (!busy) downloadBtn.textContent = 'Tải ZIP các ảnh đã chọn'
+      if (!busy) refreshCount()
     },
 
     show() {
