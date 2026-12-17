@@ -25,11 +25,6 @@
       <div class="bar"><div id="scan-bar-fill"></div></div>
     </div>
 
-    <p id="empty-hint" class="hint">
-      Mở thư mục ảnh sự kiện trên Drive rồi bấm <b>Quét thư mục</b>. Ảnh trong các thư mục con
-      bên trong cũng được quét luôn.
-    </p>
-
     <section id="coverage-section" hidden>
       <details>
         <summary id="coverage-summary"></summary>
@@ -56,6 +51,12 @@
         <div id="face-choice-list"></div>
       </div>
     </section>
+
+    <p id="hint-no-folder" class="hint" hidden>Mở thư mục ảnh sự kiện trên Drive để bắt đầu.</p>
+    <p id="hint-not-scanned" class="hint" hidden>
+      Thư mục này <b>chưa quét</b>. Cứ thả ảnh khách vào ô trên, tool sẽ tự quét cả các thư mục
+      con rồi hiện kết quả.
+    </p>
 
     <section id="results-section" hidden>
       <div class="tools">

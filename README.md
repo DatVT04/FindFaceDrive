@@ -75,13 +75,15 @@ dụng ở đây là công cụ nội bộ do chính người gửi bạn tạo 
 
 1. Mở folder ảnh trên Google Drive
 2. Bấm nút xanh **🔍 Tìm ảnh khách** ở góc dưới bên phải
-3. Bấm **Quét folder** rồi chờ *(chỉ lần đầu với mỗi folder — đóng panel giữa chừng cũng không sao, lần sau quét tiếp từ chỗ dở)*
-4. Kéo thả 1–2 ảnh mẫu của khách vào panel
-5. Kéo thanh **Độ chặt** để nới hoặc siết kết quả, chọn ảnh, bấm tải ZIP
+3. Kéo thả 1–5 ảnh mẫu của **cùng một khách** vào panel. Folder chưa quét thì tool tự quét, kể cả các folder con, và ảnh của khách hiện dần ra *(chỉ lần đầu với mỗi folder — đóng panel giữa chừng cũng không sao, lần sau quét tiếp từ chỗ dở)*
+4. Kéo thanh **Độ chặt** để nới hoặc siết kết quả, chọn ảnh, bấm tải ZIP
 
 💡 Bấm nút **⛶** trên một ô ảnh để xem ảnh to, có khung khoanh đúng khuôn mặt đã
 khớp và ô phóng to riêng khuôn mặt đó. Dùng `←` `→` để lật ảnh, `Space` để
 chọn/bỏ chọn, `Esc` để đóng.
+
+💡 Muốn quét sẵn từ trước khi có ảnh khách thì bấm **Quét thư mục**. Sang folder khác
+lúc đang quét cũng được: lượt cũ chạy nốt, folder mới tự xếp hàng.
 
 ## Gặp lỗi?
 

@@ -14,16 +14,26 @@ function file(id: string): DriveFile {
 
 /** Ảnh nằm ngay tại thư mục gốc của lần quét. */
 function found(id: string, ancestors = ['F1'], path = ''): FoundImage {
-  return { file: file(id), ancestors, path }
+  const segments = path ? path.split('/') : []
+  // Đứng ở ancestors[i] thì chỉ còn thấy i đoạn cuối của đường dẫn.
+  const paths = Object.fromEntries(
+    ancestors.map((a, i) => [a, segments.slice(segments.length - i).join('/')]),
+  )
+  return { file: file(id), ancestors, path, paths }
 }
 
 /** Record đã có trong cache, để thử nhánh bỏ qua. */
-function cached(fileId: string, folderIds = ['F1']): PhotoRecord {
+function cached(
+  fileId: string,
+  folderIds = ['F1'],
+  folderPaths: Record<string, string> = { [folderIds[0]!]: '' },
+): PhotoRecord {
   return {
     fileId,
     folderId: folderIds[0]!,
     folderIds,
     folderPath: '',
+    folderPaths,
     name: `${fileId}.jpg`,
     modifiedTime: '2026-01-01T00:00:00Z',
     faces: [],
@@ -222,7 +232,7 @@ describe('scanFolder quét cả thư mục con', () => {
       listImages: async function* () {
         yield found('a', ['DAY1', 'GOC'], 'DAY 1')
       },
-      getRecord: async () => cached('a', ['DAY1', 'GOC']),
+      getRecord: async () => cached('a', ['DAY1', 'GOC'], { DAY1: '', GOC: 'DAY 1' }),
     })
     await scanFolder('GOC', d, () => {})
     expect(d.save).not.toHaveBeenCalled()

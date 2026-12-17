@@ -96,7 +96,7 @@ Quay lại `chrome://extensions`, bấm nút tải lại (↻) trên thẻ FindF
 ## Kiểm tra
 
 Mở một folder ảnh trên Drive. Nút **🔍 Tìm ảnh khách** hiện ở góc dưới bên
-phải. Bấm vào, panel mở ra bên phải, bấm **Quét folder** — Google sẽ hỏi bạn
+phải. Bấm vào, panel mở ra bên phải, bấm **Quét thư mục** — Google sẽ hỏi bạn
 cho phép truy cập Drive. Đồng ý là xong.
 
 ## Gặp lỗi?

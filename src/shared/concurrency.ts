@@ -27,11 +27,15 @@ export async function mapWithLimit<T>(
   await Promise.all(workers)
 }
 
-/** Thử lại với thời gian chờ tăng gấp đôi mỗi lần: baseMs, 2x, 4x, ... */
+/**
+ * Thử lại với thời gian chờ tăng gấp đôi mỗi lần: baseMs, 2x, 4x, ...
+ * `shouldRetry` trả false thì ném ngay: có những lỗi chờ bao lâu cũng vậy.
+ */
 export async function retryWithBackoff<T>(
   fn: () => Promise<T>,
   attempts = 5,
   baseMs = 300,
+  shouldRetry: (err: unknown) => boolean = () => true,
 ): Promise<T> {
   let lastError: unknown
   for (let i = 0; i < attempts; i++) {
@@ -39,6 +43,7 @@ export async function retryWithBackoff<T>(
       return await fn()
     } catch (err) {
       lastError = err
+      if (!shouldRetry(err)) break
       if (i < attempts - 1) {
         await new Promise((r) => setTimeout(r, baseMs * 2 ** i))
       }

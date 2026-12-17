@@ -81,7 +81,9 @@ export async function openCache(): Promise<PhotoCache> {
     const all = await promisify(index.getAll(IDBKeyRange.only(folderId)))
     // Record sinh bởi model khác thuộc một không gian đặc trưng khác. Trộn vào
     // sẽ cho kết quả sai mà không hề báo lỗi, nên loại thẳng.
-    return (all as PhotoRecord[]).filter((r) => r.engineVersion === ENGINE_VERSION)
+    return (all as PhotoRecord[])
+      .filter((r) => r.engineVersion === ENGINE_VERSION)
+      .map((r) => ({ ...r, folderPath: r.folderPaths?.[folderId] ?? r.folderPath ?? '' }))
   }
 
   return {

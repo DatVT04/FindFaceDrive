@@ -1,9 +1,10 @@
 import { getToken, withToken } from '../core/auth'
 import { openCache, type PhotoCache } from '../core/cache'
-import { listImagesDeep, fetchImageBlob } from '../core/drive-client'
+import { DriveError, listImagesDeep, fetchImageBlob } from '../core/drive-client'
 import type { PreviewData } from '../content/preview-overlay'
 import { buildQuery, rank, DEFAULT_THRESHOLD } from '../core/matcher'
-import { scanFolder } from '../core/scanner'
+import { createScanQueue } from '../core/scan-queue'
+import { scanFolder, type ScanProgress } from '../core/scanner'
 import { downloadAsZip } from '../core/zip'
 import { computeCoverage, explain, summarize } from './ui/coverage'
 import { createScanPanel } from './ui/scan-panel'
@@ -27,16 +28,55 @@ const coverageDetail = document.getElementById('coverage-detail') as HTMLElement
 
 let cache: PhotoCache
 let folderId: string | null = null
-let records: PhotoRecord[] = []
+/** Ảnh đã quét của thư mục đang mở, theo fileId. */
+let records = new Map<string, PhotoRecord>()
 let query: Float32Array | null = null
-/** Ảnh mẫu đang dùng, tất cả là của cùng một khách. */
-let samples: { embedding: Float32Array; thumbUrl: string }[] = []
-let threshold = DEFAULT_THRESHOLD
+
+/**
+ * Những gì đang làm dở ở từng thư mục. Bảng tự đổi theo thư mục trên Drive, nên
+ * chỉ lỡ bấm sang chỗ khác rồi quay lại mà mất ảnh mẫu thì rất bực.
+ */
+interface FolderSession {
+  label: string
+  /** Ảnh mẫu đang dùng, tất cả là của cùng một khách. */
+  samples: { embedding: Float32Array; thumbUrl: string }[]
+  threshold: number
+  /** Những tấm người dùng đã bỏ chọn trong kết quả. */
+  unselected: Set<string>
+  progress?: ScanProgress
+  scanError?: string
+  stopped: boolean
+  /** Lúc quét trọn vẹn gần nhất, 0 là chưa. */
+  scannedAt: number
+}
+const sessions = new Map<string, FolderSession>()
+
+function sessionOf(id: string): FolderSession {
+  let session = sessions.get(id)
+  if (!session) {
+    session = {
+      label: id,
+      samples: [],
+      threshold: DEFAULT_THRESHOLD,
+      unselected: new Set(),
+      stopped: false,
+      scannedAt: 0,
+    }
+    sessions.set(id, session)
+  }
+  return session
+}
+
+/**
+ * Vừa quét xong trong khoảng này thì thả ảnh khách tiếp theo không cần hỏi lại
+ * Drive: tìm liền hai mươi khách mà lần nào cũng dò lại cả cây thư mục thì phí.
+ */
+const FRESH_MS = 5 * 60_000
+/** Lưới kết quả cập nhật thưa thôi, để người dùng còn bấm chọn được trong lúc quét. */
+const LIVE_REFRESH_MS = 2000
 
 /** Quá số này độ chính xác không tăng thêm, chỉ làm hàng ảnh mẫu rối đi. */
 const MAX_SAMPLES = 5
-let abort: AbortController | null = null
-let loggedFirstError = false
 
 function showError(msg: string): void {
   errorEl.textContent = msg
@@ -48,6 +88,10 @@ function clearError(): void {
 }
 
 function describe(err: unknown): string {
+  // Tới được đây nghĩa là đã tự xin phiên mới mà Google vẫn từ chối.
+  if (err instanceof DriveError && err.status === 401) {
+    return 'Google không nhận phiên đăng nhập. Hãy đóng rồi mở lại bảng này và thử lại.'
+  }
   return err instanceof Error ? err.message : String(err)
 }
 
@@ -110,7 +154,17 @@ function detectFaces(bitmap: ImageBitmap): Promise<DetectedFace[]> {
 
 // --- Quét folder ---------------------------------------------------------
 
-async function runScan(): Promise<void> {
+/** Tên thư mục lúc xếp hàng; tiêu đề tab đổi theo chỗ khác nên không đọc lại được. */
+const scanLabels = new Map<string, string>()
+const queue = createScanQueue(scanOne, renderScan)
+let lastLiveRefresh = 0
+
+function requestScan(id: string): void {
+  scanLabels.set(id, sessionOf(id).label)
+  queue.enqueue(id)
+}
+
+async function handleScanClick(): Promise<void> {
   // Người dùng có thể vừa chuyển folder ngay trước khi bấm quét.
   await syncFolder()
   if (!folderId) {
@@ -119,27 +173,38 @@ async function runScan(): Promise<void> {
         '(địa chỉ có dạng drive.google.com/drive/folders/...) rồi bấm lại.',
     )
   }
-
   clearError()
-  abort = new AbortController()
-  loggedFirstError = false
-  scanPanel.setBusy(true)
+  requestScan(folderId)
+}
+
+/** Một lượt quét. Thư mục đang mở có thể đổi bất cứ lúc nào trong khi nó chạy. */
+async function scanOne(id: string, signal: AbortSignal): Promise<void> {
+  const session = sessionOf(id)
+  session.progress = undefined
+  session.scanError = undefined
+  session.stopped = false
+  let loggedFirstError = false
 
   try {
     await workerReady
-    const token = await getToken()
+    // Xin token ngay từ đầu để lỗi đăng nhập hiện ra trước khi quét. Sau đó mọi
+    // lời gọi đi qua withToken: quét lâu hơn một giờ thì token hết hạn giữa chừng.
+    await getToken()
 
     await scanFolder(
-      folderId,
+      id,
       {
-        listImages: (id) => listImagesDeep(id, token),
+        listImages: (root, report) => listImagesDeep(root, withToken, report, { signal }),
         fetchBitmap: async (file) => {
-          const blob = await fetchImageBlob(file, token, DETECT_SIZE)
+          const blob = await fetchImageBlob(file, withToken, DETECT_SIZE)
           return createImageBitmap(blob)
         },
         detectFaces,
         getRecord: (fileId) => cache.get(fileId),
-        save: (record) => cache.put(record),
+        save: async (record) => {
+          await cache.put(record)
+          showLive(record)
+        },
       },
       (p) => {
         // Đẩy ra console luôn: nếu quét đứng im thì đây là thứ duy nhất nói
@@ -148,26 +213,101 @@ async function runScan(): Promise<void> {
           loggedFirstError = true
           console.error('[FindFaceDrive] ảnh đầu tiên bị lỗi:', p.firstError)
         }
-        scanPanel.update(p)
+        session.progress = p
+        renderScan()
       },
-      abort.signal,
+      signal,
     )
-
-    records = await cache.getByFolder(folderId)
-    sampleSection.hidden = records.length === 0
-    scanPanel.setHasData(records.length > 0)
-    refreshCoverage()
+    session.stopped = signal.aborted
+    if (!signal.aborted) session.scannedAt = Date.now()
   } catch (err) {
-    showError(`Quét thất bại: ${describe(err)}`)
-  } finally {
-    scanPanel.setBusy(false)
-    abort = null
+    // Bỏ tiến độ dở dang, nếu không dòng trạng thái cứ ghi "Đang mở thư mục...".
+    session.progress = undefined
+    session.scanError = `Quét thất bại: ${describe(err)}`
+    if (id === folderId) showError(session.scanError)
+  }
+  // Quét thư mục cha cũng làm đầy dữ liệu của thư mục con đang mở, nên nạp lại
+  // bất kể vừa quét thư mục nào.
+  await loadRecords()
+}
+
+/** Ảnh vừa quét xong thì đưa vào kết quả dần, không bắt chờ hết cả thư mục. */
+function showLive(record: PhotoRecord): void {
+  if (!folderId || !record.folderIds.includes(folderId)) return
+  records.set(record.fileId, {
+    ...record,
+    folderPath: record.folderPaths?.[folderId] ?? record.folderPath,
+  })
+  const now = Date.now()
+  if (now - lastLiveRefresh < LIVE_REFRESH_MS) return
+  lastLiveRefresh = now
+  refreshResults(true)
+}
+
+/** Nạp dữ liệu đã quét của thư mục đang mở rồi vẽ lại những gì dựa vào nó. */
+async function loadRecords(): Promise<void> {
+  const id = folderId
+  const found = id ? await cache.getByFolder(id) : []
+  if (id !== folderId) return // đã sang thư mục khác trong lúc chờ
+  records = new Map(found.map((r) => [r.fileId, r]))
+  refreshCoverage()
+  refreshResults(true)
+  renderScan()
+}
+
+function renderScan(): void {
+  const running = queue.running()
+  const session = folderId ? sessionOf(folderId) : null
+  const state = !folderId
+    ? 'idle'
+    : running === folderId
+      ? 'running'
+      : queue.isWaiting(folderId)
+        ? 'waiting'
+        : 'idle'
+
+  scanPanel.render({
+    hasFolder: folderId !== null,
+    hasData: records.size > 0,
+    state,
+    progress: session?.progress ?? (state === 'running' ? undefined : savedProgress()),
+    stopped: session?.stopped,
+    other:
+      running && running !== folderId
+        ? { label: scanLabels.get(running) ?? running, progress: sessions.get(running)?.progress }
+        : undefined,
+  })
+  resultsGrid.setEmptyReason(
+    state !== 'idle' ? 'scanning' : records.size === 0 ? 'noData' : 'noMatch',
+  )
+}
+
+/** Tóm tắt dữ liệu có sẵn từ những lần mở bảng trước. */
+function savedProgress(): ScanProgress | undefined {
+  if (records.size === 0) return undefined
+  return {
+    total: records.size,
+    done: records.size,
+    failed: 0,
+    skipped: 0,
+    folders: new Set([...records.values()].map((r) => r.folderPath)).size,
+    visited: 0,
+    unreadable: 0,
+    failedFolders: [],
+    listing: false,
   }
 }
 
 // --- Ảnh mẫu -------------------------------------------------------------
 
 async function handleSampleFiles(files: File[]): Promise<void> {
+  // Thả ảnh từ cửa sổ khác vào không làm bảng nhận focus, nên phải tự hỏi lại
+  // thư mục đang mở: tìm nhầm trong thư mục cũ thì ra kết quả sai mà không hay.
+  await syncFolder()
+  if (!folderId) return showError('Hãy mở thư mục ảnh trên Drive trước rồi thả ảnh khách vào.')
+  const target = folderId
+  const { samples } = sessionOf(target)
+
   clearError()
   samplePicker.hideFaceChoices()
 
@@ -197,12 +337,17 @@ async function handleSampleFiles(files: File[]): Promise<void> {
       return showError('Ảnh mẫu không rõ mặt. Hãy chọn ảnh khác thấy rõ khuôn mặt hơn.')
     }
 
+    // Đã có mặt khách là chắc chắn cần tìm ở đây: quét ngay, khỏi chờ ai bấm.
+    if (Date.now() - sessionOf(target).scannedAt > FRESH_MS) requestScan(target)
+
     // Ảnh chỉ có đúng một mặt thì dùng luôn, không cần hỏi.
     for (const p of perFile) {
       if (p.faces.length !== 1) continue
       const face = p.faces[0]!
       samples.push({ embedding: face.embedding, thumbUrl: cropFaceToDataUrl(p.bitmap, face.box) })
     }
+    // Người dùng đã sang thư mục khác: ảnh mẫu nằm chờ sẵn ở thư mục này.
+    if (target !== folderId) return
     syncSamples()
 
     // Ảnh nhiều mặt: hỏi người dùng đâu là khách. Mỗi lần chỉ hỏi một ảnh.
@@ -234,6 +379,9 @@ async function handleSampleFiles(files: File[]): Promise<void> {
  * ra một "khuôn mặt trung bình" không giống ai.
  */
 function syncSamples(): void {
+  const { samples, threshold } = folderId
+    ? sessionOf(folderId)
+    : { samples: [], threshold: DEFAULT_THRESHOLD }
   samplePicker.showSamples(samples.map((s) => s.thumbUrl))
 
   if (samples.length === 0) {
@@ -244,13 +392,14 @@ function syncSamples(): void {
 
   query = buildQuery(samples.map((s) => s.embedding))
   resultsGrid.setThreshold(threshold)
-  refreshResults(threshold)
+  refreshResults()
   resultsGrid.show()
 }
 
-function refreshResults(threshold: number): void {
-  if (!query) return
-  resultsGrid.render(rank(query, records, threshold))
+function refreshResults(sameGuest = false): void {
+  if (!query || !folderId) return
+  const matches = rank(query, [...records.values()], sessionOf(folderId).threshold)
+  resultsGrid.render(matches, sameGuest)
 }
 
 // --- Tải xuống -----------------------------------------------------------
@@ -261,13 +410,11 @@ async function handleDownload(selected: Match[]): Promise<void> {
   clearError()
   resultsGrid.setDownloading(true)
   try {
-    await withToken((token) =>
-      downloadAsZip(
-        selected,
-        token,
-        `findfacedrive-${selected.length}-anh.zip`,
-        (done, total) => resultsGrid.setDownloadLabel(`Đang tải ${done}/${total}...`),
-      ),
+    await downloadAsZip(
+      selected,
+      withToken,
+      `findfacedrive-${selected.length}-anh.zip`,
+      (done, total) => resultsGrid.setDownloadLabel(`Đang tải ${done}/${total}...`),
     )
   } catch (err) {
     showError(`Tải xuống: ${describe(err)}`)
@@ -283,65 +430,46 @@ async function handleDownload(selected: Match[]): Promise<void> {
  * Nhờ vậy panel luôn đúng dù người dùng mở nó bằng cách nào, và tự cập nhật
  * khi họ chuyển sang folder khác.
  *
+ * Trả về null khi đang ở Drive nhưng không trong thư mục nào, undefined khi tab
+ * không phải trang duyệt file của Drive (mở Zalo lấy ảnh mẫu chẳng hạn).
+ *
  * Không cần quyền "tabs": host_permissions cho drive.google.com đã đủ để thấy
  * url và title của đúng những tab đó.
  */
-async function readActiveDriveTab(): Promise<{ id: string; label: string } | null> {
+async function readActiveDriveTab(): Promise<{ id: string; label: string } | null | undefined> {
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
-    const id = tab?.url ? parseFolderId(tab.url) : null
-    if (!id) return null
-    return { id, label: folderLabelFromTitle(tab?.title) ?? id }
+    if (!tab?.url?.startsWith('https://drive.google.com/drive/')) return undefined
+    const id = parseFolderId(tab.url)
+    return id ? { id, label: folderLabelFromTitle(tab.title) ?? id } : null
   } catch {
-    return null
+    return undefined
   }
 }
 
 async function setFolder(found: { id: string; label: string } | null): Promise<void> {
-  if (found?.id === folderId) return
+  const id = found?.id ?? null
+  if (found) sessionOf(found.id).label = found.label
+  scanPanel.setFolderLabel(found?.label ?? 'Chưa mở folder nào trên Drive')
+  if (id === folderId) return
 
-  folderId = found?.id ?? null
-  query = null
-  samples = []
-  threshold = DEFAULT_THRESHOLD
-  resultsGrid.hide()
+  if (folderId) sessionOf(folderId).unselected = resultsGrid.unselectedIds()
+  folderId = id
+  records = new Map()
   samplePicker.reset()
+  sampleSection.hidden = id === null
+  clearError()
+  const { scanError } = id ? sessionOf(id) : {}
+  if (scanError) showError(scanError)
 
-  if (!folderId) {
-    scanPanel.setFolderLabel('Chưa mở folder nào trên Drive')
-    scanPanel.setHasData(false)
-    scanPanel.resetProgress()
-    sampleSection.hidden = true
-    coverageSection.hidden = true
-    records = []
-    return
-  }
-
-  scanPanel.setFolderLabel(found!.label)
-  records = await cache.getByFolder(folderId)
-  sampleSection.hidden = records.length === 0
-  scanPanel.setHasData(records.length > 0)
-  refreshCoverage()
-
-  // Chỉ hiện thanh tiến độ khi thật sự đã có gì đó được quét. Trước đây nó
-  // hiện "0/0 ảnh" với thanh đầy ngay khi chưa làm gì, trông như vừa quét xong.
-  if (records.length > 0) {
-    scanPanel.update({
-      total: records.length,
-      done: records.length,
-      failed: 0,
-      skipped: 0,
-      folders: new Set(records.map((r) => r.folderPath ?? '')).size,
-      listing: false,
-    })
-  } else {
-    scanPanel.resetProgress()
-  }
+  syncSamples()
+  if (id) resultsGrid.restoreUnselected(sessionOf(id).unselected)
+  await loadRecords()
 }
 
 async function syncFolder(): Promise<void> {
   const fromTab = await readActiveDriveTab()
-  if (fromTab) return setFolder(fromTab)
+  if (fromTab !== undefined) return setFolder(fromTab)
 
   // Tab đang xem không phải folder Drive: dùng lại folder nút đã gửi trước đó,
   // để người dùng chuyển tab đi chỗ khác mà panel không mất kết quả đang xem.
@@ -351,13 +479,32 @@ async function syncFolder(): Promise<void> {
   }
 }
 
+/**
+ * Đổi theo ngay khi người dùng sang thư mục hay tab khác. Trước đây bảng chỉ cập
+ * nhật khi được bấm vào, nên trong lúc đó nó hiện tên và dữ liệu thư mục cũ.
+ *
+ * Drive đổi địa chỉ trước rồi mới đổi tiêu đề, nên phải nghe cả hai, nếu không
+ * tên thư mục trên bảng sẽ là tên thư mục trước đó.
+ */
+async function followDriveTab(): Promise<void> {
+  // Mỗi cửa sổ Chrome có bảng riêng; tab của cửa sổ khác không liên quan.
+  const { id: windowId } = await chrome.windows.getCurrent()
+
+  chrome.tabs.onActivated.addListener((info) => {
+    if (info.windowId === windowId) void syncFolder()
+  })
+  chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
+    if (tab.active && tab.windowId === windowId && (change.url || change.title)) void syncFolder()
+  })
+}
+
 // --- Khởi động -----------------------------------------------------------
 
 /** Cập nhật phần thống kê phát hiện mặt từ dữ liệu đã quét. */
 function refreshCoverage(): void {
-  coverageSection.hidden = records.length === 0
-  if (records.length === 0) return
-  const c = computeCoverage(records)
+  coverageSection.hidden = records.size === 0
+  if (records.size === 0) return
+  const c = computeCoverage([...records.values()])
   coverageSummary.textContent = summarize(c)
   coverageDetail.replaceChildren(
     ...explain(c).map((line) => {
@@ -395,18 +542,22 @@ async function init(): Promise<void> {
 
   // Người dùng chuyển sang folder khác rồi quay lại panel.
   window.addEventListener('focus', () => void syncFolder())
+  // Không theo dõi được tab thì bảng vẫn phải dùng được, chỉ là kém nhạy hơn.
+  followDriveTab().catch((err) => console.error('[FindFaceDrive] không theo dõi được tab:', err))
 
-  scanPanel.onScan(() => void runScan())
-  scanPanel.onStop(() => abort?.abort())
+  scanPanel.onScan(() => void handleScanClick())
+  scanPanel.onStop(() => queue.stop())
   samplePicker.onFiles((files) => void handleSampleFiles(files))
   samplePicker.onRemoveSample((index) => {
-    samples.splice(index, 1)
+    if (!folderId) return
+    sessionOf(folderId).samples.splice(index, 1)
     syncSamples()
   })
   
 // --- Xem ảnh to trên trang Drive ----------------------------------------
 
-let previewIndex: number | null = null
+/** Nhớ theo ảnh chứ không theo vị trí: danh sách còn dài ra trong lúc quét. */
+let previewId: string | null = null
 /** Ảnh 1024px đã tải, khỏi tải lại khi người dùng lật qua lật lại. */
 const previewCache = new Map<string, string>()
 
@@ -422,8 +573,10 @@ async function previewDataUrl(fileId: string, name: string): Promise<string> {
 
   // Phải đúng cỡ đã dùng lúc quét: toạ độ khuôn mặt nằm trong hệ toạ độ của
   // tấm ảnh đó, lấy cỡ khác là khung khoanh lệch đi.
-  const blob = await withToken((t) =>
-    fetchImageBlob({ id: fileId, name, mimeType: 'image/jpeg', modifiedTime: '' }, t, DETECT_SIZE),
+  const blob = await fetchImageBlob(
+    { id: fileId, name, mimeType: 'image/jpeg', modifiedTime: '' },
+    withToken,
+    DETECT_SIZE,
   )
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -446,7 +599,7 @@ async function openPreview(index: number): Promise<void> {
     return showError('Không thấy tab Drive nào đang mở để hiện ảnh to.')
   }
 
-  previewIndex = index
+  previewId = m.fileId
   try {
     const data: PreviewData = {
       dataUrl: await previewDataUrl(m.fileId, m.name),
@@ -460,24 +613,27 @@ async function openPreview(index: number): Promise<void> {
     }
     await chrome.tabs.sendMessage(tabId, { type: 'showPreview', data })
   } catch (err) {
-    previewIndex = null
+    previewId = null
     showError(`Không mở được ảnh to: ${describe(err)}`)
   }
 }
 
 chrome.runtime.onMessage.addListener((msg: { type: string; delta?: number }) => {
-  if (previewIndex === null) return
+  if (previewId === null) return
+  const at = resultsGrid.items().findIndex((m) => m.fileId === previewId)
 
   if (msg.type === 'previewClosed') {
-    previewIndex = null
+    previewId = null
+  } else if (at < 0) {
+    return // ảnh không còn trong kết quả
   } else if (msg.type === 'previewNav') {
-    const next = previewIndex + (msg.delta ?? 0)
+    const next = at + (msg.delta ?? 0)
     if (next >= 0 && next < resultsGrid.items().length) void openPreview(next)
   } else if (msg.type === 'previewToggle') {
-    const m = resultsGrid.items()[previewIndex]
+    const m = resultsGrid.items()[at]
     if (m) {
       resultsGrid.toggleSelect(m.fileId)
-      void openPreview(previewIndex)
+      void openPreview(at)
     }
   }
 })
@@ -485,8 +641,9 @@ chrome.runtime.onMessage.addListener((msg: { type: string; delta?: number }) => 
 resultsGrid.onOpen((index) => void openPreview(index))
 
 resultsGrid.onThresholdChange((value) => {
-  threshold = value
-  refreshResults(value)
+  if (!folderId) return
+  sessionOf(folderId).threshold = value
+  refreshResults(true)
 })
   resultsGrid.onDownload((selected) => void handleDownload(selected))
 

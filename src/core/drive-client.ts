@@ -1,4 +1,5 @@
 import type { DriveFile } from '../shared/types'
+import { retryWithBackoff } from '../shared/concurrency'
 import {
   resizeThumbnailLink,
   fallbackThumbnailUrl,
@@ -14,9 +15,25 @@ const SUPPORTED = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const FETCH_TIMEOUT_MS = 30_000
 
 export class DriveError extends Error {
-  constructor(public status: number, message: string) {
-    super(`Drive API ${status}: ${message}`)
+  constructor(
+    public status: number,
+    message: string,
+    /** Lỗi tạm thời (quá tải, rớt mạng): chờ một chút rồi gọi lại là được. */
+    public temporary = false,
+  ) {
+    super(status > 0 ? `Drive API ${status}: ${message}` : message)
   }
+}
+
+/**
+ * Nguồn token: một chuỗi cố định, hoặc một hàm bọc biết tự xin token mới khi
+ * gặp 401. Quét thư mục lớn có thể lâu hơn tuổi thọ một giờ của token, nên
+ * code thật luôn phải đưa vào hàm bọc (withToken).
+ */
+export type DriveAuth = string | (<T>(fn: (token: string) => Promise<T>) => Promise<T>)
+
+function call<T>(auth: DriveAuth, fn: (token: string) => Promise<T>): Promise<T> {
+  return typeof auth === 'string' ? fn(auth) : auth(fn)
 }
 
 /**
@@ -35,81 +52,112 @@ export function extractDriveErrorMessage(body: string): string {
   return body.trim() || 'không rõ nguyên nhân'
 }
 
+/** 403 vừa là "không có quyền" vừa là "gọi quá nhanh"; chỉ cái sau đáng thử lại. */
+function isTemporary(status: number, body: string): boolean {
+  if (status === 429 || status >= 500) return true
+  return status === 403 && /"(userRateLimitExceeded|rateLimitExceeded)"/.test(body)
+}
+
 async function driveError(res: Response): Promise<DriveError> {
-  return new DriveError(res.status, extractDriveErrorMessage(await res.text()))
+  const body = await res.text()
+  return new DriveError(res.status, extractDriveErrorMessage(body), isTemporary(res.status, body))
+}
+
+const FOLDER_MIME = 'application/vnd.google-apps.folder'
+const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut'
+
+/** Drive không phải lúc nào cũng nhận ra RAW/HEIC, khi đó chỉ còn đuôi file để biết. */
+const UNREADABLE_EXT = /\.(heic|heif|cr2|cr3|nef|arw|raf|orf|rw2|dng)$/i
+
+interface DriveEntry extends DriveFile {
+  shortcutDetails?: { targetId: string; targetMimeType: string }
+}
+
+export interface FolderContents {
+  images: DriveFile[]
+  folders: { id: string; name: string }[]
+  /** Số ảnh có thật nhưng trình duyệt không đọc được (HEIC, RAW...). */
+  unreadable: number
+}
+
+export interface ListOptions {
+  signal?: AbortSignal
+  /** Thời gian chờ trước lần thử lại đầu tiên; các lần sau gấp đôi. */
+  retryBaseMs?: number
+}
+
+/** Một trang danh sách file, có thử lại khi Drive quá tải hoặc rớt mạng. */
+function fetchPage(
+  params: URLSearchParams,
+  auth: DriveAuth,
+  { signal, retryBaseMs = 1000 }: ListOptions,
+): Promise<{ nextPageToken?: string; files?: DriveEntry[] }> {
+  return retryWithBackoff(
+    () =>
+      call(auth, async (token) => {
+        const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+        try {
+          const res = await fetch(`${API}?${params}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          })
+          if (!res.ok) throw await driveError(res)
+          return await res.json()
+        } catch (err) {
+          if (err instanceof DriveError) throw err
+          throw new DriveError(0, `mất kết nối tới Drive (${String(err)})`, true)
+        }
+      }),
+    5,
+    retryBaseMs,
+    (err) => err instanceof DriveError && err.temporary && !signal?.aborted,
+  )
 }
 
 /**
- * Liệt kê ảnh trong folder. Trả về async iterable để tầng quét bắt đầu xử lý
- * ngay từ trang đầu thay vì chờ liệt kê xong cả nghìn file.
+ * Nội dung trực tiếp của một thư mục. Lấy ảnh, thư mục con và lối tắt trong
+ * cùng một truy vấn để số lần gọi Drive chỉ bằng số thư mục.
  */
-export async function* listImages(
+export async function listFolder(
   folderId: string,
-  token: string,
-): AsyncGenerator<DriveFile> {
-  let pageToken: string | undefined
-
-  do {
-    const params = new URLSearchParams({
-      q: `'${folderId}' in parents and mimeType contains 'image/' and trashed=false`,
-      pageSize: '1000',
-      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,thumbnailLink)',
-      supportsAllDrives: 'true',
-      includeItemsFromAllDrives: 'true',
-      orderBy: 'name',
-    })
-    if (pageToken) params.set('pageToken', pageToken)
-
-    const res = await fetch(`${API}?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) throw await driveError(res)
-
-    const body = (await res.json()) as {
-      nextPageToken?: string
-      files?: DriveFile[]
-    }
-
-    for (const f of body.files ?? []) {
-      if (SUPPORTED.has(f.mimeType)) yield f
-    }
-    pageToken = body.nextPageToken
-  } while (pageToken)
-}
-
-/** Thư mục con trực tiếp của một thư mục. */
-async function* listSubfolders(
-  folderId: string,
-  token: string,
-): AsyncGenerator<{ id: string; name: string }> {
+  auth: DriveAuth,
+  options: ListOptions = {},
+): Promise<FolderContents> {
+  const out: FolderContents = { images: [], folders: [], unreadable: 0 }
   let pageToken: string | undefined
 
   do {
     const params = new URLSearchParams({
       q:
-        `'${folderId}' in parents and ` +
-        `mimeType='application/vnd.google-apps.folder' and trashed=false`,
+        `'${folderId}' in parents and trashed=false and (` +
+        `mimeType contains 'image/' or mimeType='${FOLDER_MIME}' or ` +
+        `mimeType='${SHORTCUT_MIME}' or mimeType='application/octet-stream')`,
       pageSize: '1000',
-      fields: 'nextPageToken,files(id,name)',
+      fields:
+        'nextPageToken,files(id,name,mimeType,modifiedTime,thumbnailLink,' +
+        'shortcutDetails(targetId,targetMimeType))',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
       orderBy: 'name',
     })
     if (pageToken) params.set('pageToken', pageToken)
 
-    const res = await fetch(`${API}?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) throw await driveError(res)
+    const body = await fetchPage(params, auth, options)
 
-    const body = (await res.json()) as {
-      nextPageToken?: string
-      files?: { id: string; name: string }[]
+    for (const { shortcutDetails: target, ...entry } of body.files ?? []) {
+      // Lối tắt: làm việc với thứ nó trỏ tới, giữ tên người dùng đang thấy.
+      const file: DriveFile = target
+        ? { ...entry, id: target.targetId, mimeType: target.targetMimeType, thumbnailLink: undefined }
+        : entry
+
+      if (file.mimeType === FOLDER_MIME) out.folders.push({ id: file.id, name: file.name })
+      else if (SUPPORTED.has(file.mimeType)) out.images.push(file)
+      else if (file.mimeType.startsWith('image/') || UNREADABLE_EXT.test(file.name)) out.unreadable++
     }
-
-    for (const f of body.files ?? []) yield f
     pageToken = body.nextPageToken
   } while (pageToken)
+
+  return out
 }
 
 /** Một ảnh tìm được, kèm chỗ đứng của nó trong cây thư mục. */
@@ -122,56 +170,110 @@ export interface FoundImage {
   ancestors: string[]
   /** Đường dẫn hiển thị tính từ gốc, ví dụ "DAY 1/Check In". Rỗng nếu ở ngay gốc. */
   path: string
+  /** Đường dẫn tính từ từng thư mục trong `ancestors`, vì mỗi nơi nhìn vào một khác. */
+  paths: Record<string, string>
+}
+
+/** Những điều cần báo ra ngoài trong lúc liệt kê mà không gắn với tấm ảnh nào. */
+export interface ListReport {
+  /** Đã mở xong một thư mục, kể cả khi nó rỗng. */
+  onFolder?(path: string, visited: number): void
+  onUnreadable?(count: number): void
+  /** Một thư mục con không mở được. Các thư mục khác vẫn được quét tiếp. */
+  onFolderError?(path: string, reason: string): void
+}
+
+/** Số thư mục mở cùng lúc. Cao hơn nữa thì Drive bắt đầu trả lỗi quá tải. */
+const LIST_CONCURRENCY = 5
+
+interface Node {
+  id: string
+  path: string
+  ancestors: string[]
+  paths: Record<string, string>
+  listing?: Promise<{ ok: FolderContents } | { error: unknown }>
 }
 
 /**
- * Giới hạn chiều sâu. Thư mục ảnh sự kiện hiếm khi quá ba bốn tầng; đặt mức này
- * để một cấu trúc bất thường không biến thành hàng nghìn lượt gọi API.
+ * Lỗi mà thư mục nào cũng sẽ gặp: không đăng nhập được, hoặc mất mạng hẳn sau
+ * khi đã thử lại đủ số lần. Đi tiếp chỉ tốn thời gian chờ từng thư mục một.
  */
-const MAX_DEPTH = 8
+function isFatal(err: unknown): boolean {
+  return !(err instanceof DriveError) || err.status === 401 || err.status === 0
+}
 
 /**
- * Liệt kê ảnh trong thư mục VÀ mọi thư mục con.
+ * Liệt kê ảnh trong thư mục VÀ mọi thư mục con, sâu bao nhiêu tầng cũng được.
  *
  * Người dùng thường đứng ở thư mục sự kiện ngoài cùng, bên trong chia theo ngày
  * hay theo buổi. Chỉ quét đúng một tầng thì đứng ở ngoài sẽ không ra ảnh nào mà
  * cũng chẳng báo gì — trông hệt như extension hỏng.
  *
- * Duyệt theo chiều rộng để ảnh ở ngay gốc ra trước, và báo tên thư mục qua
- * onFolder để giao diện cho thấy nó đang đi tới đâu thay vì đứng im.
+ * Mở trước vài thư mục cùng lúc cho nhanh, nhưng luôn trả kết quả theo đúng thứ
+ * tự duyệt chiều rộng, nên hai lần quét cho ra cùng một kết quả.
+ *
+ * Chỉ ném lỗi khi chính thư mục gốc không mở được. Thư mục con hỏng thì báo qua
+ * onFolderError rồi đi tiếp.
  */
 export async function* listImagesDeep(
   rootId: string,
-  token: string,
-  onFolder?: (path: string, count: number) => void,
+  auth: DriveAuth,
+  report: ListReport = {},
+  options: ListOptions = {},
 ): AsyncGenerator<FoundImage> {
-  // Shortcut hoặc thư mục được chia sẻ chéo có thể tạo vòng lặp; đi hai lần vào
+  const { signal } = options
+  // Lối tắt hoặc thư mục được chia sẻ chéo có thể tạo vòng lặp; đi hai lần vào
   // cùng một thư mục là quét lặp vô tận.
   const seen = new Set<string>([rootId])
-  const queue: { id: string; path: string; ancestors: string[] }[] = [
-    { id: rootId, path: '', ancestors: [rootId] },
-  ]
+  const queue: Node[] = [{ id: rootId, path: '', ancestors: [rootId], paths: { [rootId]: '' } }]
   let visited = 0
 
-  while (queue.length > 0) {
-    const node = queue.shift()!
-    visited++
-    onFolder?.(node.path, visited)
+  // Bấm Dừng phải ăn ngay, kể cả khi đang chờ tới lượt thử lại.
+  const stopped = new Promise<null>((resolve) => {
+    signal?.addEventListener('abort', () => resolve(null), { once: true })
+  })
 
-    for await (const file of listImages(node.id, token)) {
-      yield { file, ancestors: node.ancestors, path: node.path }
+  while (queue.length > 0) {
+    if (signal?.aborted) return
+
+    for (const node of queue.slice(0, LIST_CONCURRENCY)) {
+      node.listing ??= listFolder(node.id, auth, options).then(
+        (ok) => ({ ok }),
+        (error: unknown) => ({ error }),
+      )
     }
 
-    if (node.ancestors.length >= MAX_DEPTH) continue
+    const node = queue.shift()!
+    const result = await Promise.race([node.listing!, stopped])
+    if (result === null || signal?.aborted) return
 
-    for await (const sub of listSubfolders(node.id, token)) {
+    if ('error' in result) {
+      if (node.id === rootId) throw result.error
+      const reason = result.error instanceof Error ? result.error.message : String(result.error)
+      report.onFolderError?.(node.path, reason)
+      if (isFatal(result.error)) {
+        for (const rest of queue) report.onFolderError?.(rest.path, reason)
+        return
+      }
+      continue
+    }
+
+    const { images, folders, unreadable } = result.ok
+    report.onFolder?.(node.path, ++visited)
+    if (unreadable > 0) report.onUnreadable?.(unreadable)
+
+    for (const sub of folders) {
       if (seen.has(sub.id)) continue
       seen.add(sub.id)
-      queue.push({
-        id: sub.id,
-        path: node.path ? `${node.path}/${sub.name}` : sub.name,
-        ancestors: [sub.id, ...node.ancestors],
-      })
+      const paths: Record<string, string> = { [sub.id]: '' }
+      for (const id of node.ancestors) {
+        paths[id] = node.paths[id] ? `${node.paths[id]}/${sub.name}` : sub.name
+      }
+      queue.push({ id: sub.id, path: paths[rootId]!, ancestors: [sub.id, ...node.ancestors], paths })
+    }
+
+    for (const file of images) {
+      yield { file, ancestors: node.ancestors, path: node.path, paths: node.paths }
     }
   }
 }
@@ -182,7 +284,7 @@ export async function* listImagesDeep(
  */
 export async function fetchImageBlob(
   file: DriveFile,
-  token: string,
+  auth: DriveAuth,
   size: number,
 ): Promise<Blob> {
   const candidates = [
@@ -193,15 +295,24 @@ export async function fetchImageBlob(
 
   const problems: string[] = []
   for (const url of candidates) {
-    // Chỉ endpoint googleapis.com mới nhận Bearer token; hai cái kia dùng cookie.
-    const headers = url.startsWith(API) ? { Authorization: `Bearer ${token}` } : undefined
-    try {
+    const get = async (token?: string): Promise<Blob> => {
       // Không có timeout thì một request treo sẽ chiếm một luồng vĩnh viễn.
       // Sáu luồng cùng treo là cả mẻ quét đứng im ở 0 mà không báo lỗi gì.
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-      if (res.ok) return res.blob()
-      problems.push(`${new URL(url).hostname} trả về ${res.status}`)
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      })
+      if (!res.ok) throw new DriveError(res.status, `trả về ${res.status}`)
+      return res.blob()
+    }
+    try {
+      // Chỉ endpoint googleapis.com mới nhận Bearer token; hai cái kia dùng cookie.
+      return await (url.startsWith(API) ? call(auth, get) : get())
     } catch (err) {
+      if (err instanceof DriveError) {
+        problems.push(`${new URL(url).hostname} trả về ${err.status}`)
+        continue
+      }
       const reason =
         err instanceof DOMException && err.name === 'TimeoutError'
           ? `quá ${FETCH_TIMEOUT_MS / 1000}s không phản hồi`
@@ -213,13 +324,12 @@ export async function fetchImageBlob(
 }
 
 /** Ảnh gốc, chỉ gọi khi người dùng bấm tải xuống. */
-export async function fetchOriginal(
-  fileId: string,
-  token: string,
-): Promise<Blob> {
-  const res = await fetch(originalMediaUrl(fileId), {
-    headers: { Authorization: `Bearer ${token}` },
+export function fetchOriginal(fileId: string, auth: DriveAuth): Promise<Blob> {
+  return call(auth, async (token) => {
+    const res = await fetch(originalMediaUrl(fileId), {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) throw await driveError(res)
+    return res.blob()
   })
-  if (!res.ok) throw await driveError(res)
-  return res.blob()
 }

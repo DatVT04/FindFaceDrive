@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
-  listImages,
+  listFolder,
   listImagesDeep,
   fetchImageBlob,
   extractDriveErrorMessage,
@@ -11,7 +11,7 @@ function jsonResponse(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as unknown as Response
 }
 
-describe('listImages', () => {
+describe('listFolder', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
@@ -36,8 +36,7 @@ describe('listImages', () => {
       )
     vi.stubGlobal('fetch', fetchMock)
 
-    const out: DriveFile[] = []
-    for await (const f of listImages('FOLDER1', 'TOKEN')) out.push(f)
+    const out = (await listFolder('FOLDER1', 'TOKEN')).images
 
     expect(out.map((f) => f.id)).toEqual(['a', 'b'])
     expect(fetchMock).toHaveBeenCalledTimes(2)
@@ -47,9 +46,7 @@ describe('listImages', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ files: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    for await (const _ of listImages('FOLDER1', 'TOKEN')) {
-      /* rỗng */
-    }
+    await listFolder('FOLDER1', 'TOKEN')
 
     const init = fetchMock.mock.calls[0]![1]
     expect(init.headers.Authorization).toBe('Bearer TOKEN')
@@ -62,9 +59,7 @@ describe('listImages', () => {
       .mockResolvedValueOnce(jsonResponse({ files: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    for await (const _ of listImages('FOLDER1', 'TOKEN')) {
-      /* rỗng */
-    }
+    await listFolder('FOLDER1', 'TOKEN')
 
     expect(fetchMock.mock.calls[1]![0]).toContain('pageToken=T2')
   })
@@ -84,8 +79,7 @@ describe('listImages', () => {
       ),
     )
 
-    const out: DriveFile[] = []
-    for await (const f of listImages('FOLDER1', 'TOKEN')) out.push(f)
+    const out = (await listFolder('FOLDER1', 'TOKEN')).images
 
     expect(out.map((f) => f.id)).toEqual(['a', 'd'])
   })
@@ -100,8 +94,7 @@ describe('listImages', () => {
       } as unknown as Response),
     )
 
-    const iter = listImages('FOLDER1', 'TOKEN')
-    await expect(iter.next()).rejects.toThrow('403')
+    await expect(listFolder('FOLDER1', 'TOKEN')).rejects.toThrow('403')
   })
 })
 
@@ -186,8 +179,7 @@ describe('listImagesDeep', () => {
   })
 
   /**
-   * Giả lập Drive từ một cây mô tả sẵn. Phân biệt lời gọi lấy ảnh với lời gọi
-   * lấy thư mục con bằng chính câu truy vấn, như Drive thật.
+   * Giả lập Drive từ một cây mô tả sẵn.
    */
   function fakeDrive(tree: Record<string, { images: string[]; folders: [string, string][] }>) {
     return vi.fn(async (url: string) => {
@@ -195,16 +187,20 @@ describe('listImagesDeep', () => {
       const parent = /'([^']+)' in parents/.exec(q)![1]!
       const node = tree[parent] ?? { images: [], folders: [] }
 
-      if (q.includes('application/vnd.google-apps.folder')) {
-        return jsonResponse({ files: node.folders.map(([id, name]) => ({ id, name })) })
-      }
       return jsonResponse({
-        files: node.images.map((id) => ({
-          id,
-          name: `${id}.jpg`,
-          mimeType: 'image/jpeg',
-          modifiedTime: '2026-01-01T00:00:00Z',
-        })),
+        files: [
+          ...node.folders.map(([id, name]) => ({
+            id,
+            name,
+            mimeType: 'application/vnd.google-apps.folder',
+          })),
+          ...node.images.map((id) => ({
+            id,
+            name: `${id}.jpg`,
+            mimeType: 'image/jpeg',
+            modifiedTime: '2026-01-01T00:00:00Z',
+          })),
+        ],
       })
     })
   }
@@ -279,7 +275,7 @@ describe('listImagesDeep', () => {
     )
 
     const seen: string[] = []
-    for await (const _ of listImagesDeep('GOC', 'TOKEN', (p) => seen.push(p))) {
+    for await (const _ of listImagesDeep('GOC', 'TOKEN', { onFolder: (p) => seen.push(p) })) {
       // chỉ cần chạy hết
     }
 

@@ -1,5 +1,5 @@
 import { zip, type AsyncZippable } from 'fflate'
-import { fetchOriginal } from './drive-client'
+import { fetchOriginal, type DriveAuth } from './drive-client'
 import { mapWithLimit } from '../shared/concurrency'
 import type { Match } from '../shared/types'
 
@@ -47,7 +47,7 @@ function uniqueName(name: string, used: Set<string>): string {
  */
 export async function downloadAsZip(
   matches: Match[],
-  token: string,
+  auth: DriveAuth,
   zipName: string,
   onProgress: (done: number, total: number) => void,
 ): Promise<void> {
@@ -58,7 +58,7 @@ export async function downloadAsZip(
 
   await mapWithLimit(matches, 4, async (m) => {
     try {
-      const blob = await fetchOriginal(m.fileId, token)
+      const blob = await fetchOriginal(m.fileId, auth)
       const bytes = new Uint8Array(await blob.arrayBuffer())
       const name = uniqueName(zipPath(m), used)
       used.add(name)

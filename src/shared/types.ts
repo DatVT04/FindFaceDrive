@@ -40,6 +40,12 @@ export interface PhotoRecord {
   name: string
   /** Đường dẫn thư mục tính từ gốc lần quét, ví dụ "DAY 1/Check In". Rỗng nếu ảnh nằm ngay ở gốc. */
   folderPath: string
+  /**
+   * Đường dẫn tính từ từng thư mục trong folderIds. Cùng một ảnh, đứng ở thư
+   * mục sự kiện thì nó nằm trong "DAY 1", còn đứng ngay trong DAY 1 thì không
+   * cần nhãn gì. Ảnh quét từ trước bản 0.3.1 chưa có, quét lại là được điền.
+   */
+  folderPaths?: Record<string, string>
   modifiedTime: string
   faces: StoredFace[]
   engineVersion: string

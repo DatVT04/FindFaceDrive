@@ -54,9 +54,9 @@ Mac, tất cả nhận cùng một ID `jdejpikgjiejlkboodgpbcidjgbdkpdh`.
 
 1. Mở folder ảnh trên Google Drive.
 2. Bấm nút **🔍 Tìm ảnh khách** ở góc dưới bên phải.
-3. Bấm **Quét folder**. Lần đầu Google sẽ hỏi quyền — xem mục dưới.
-4. Quét xong, kéo thả 1–2 ảnh của người cần tìm vào panel.
-5. Kéo thanh **Độ chặt** để nới hoặc siết kết quả, rồi bấm **Tải ảnh đã chọn**.
+3. Kéo thả 1–5 ảnh của **cùng một người** cần tìm vào panel. Folder chưa quét thì tool tự
+   quét, kể cả các folder con. Lần đầu Google sẽ hỏi quyền — xem mục dưới.
+4. Kéo thanh **Độ chặt** để nới hoặc siết kết quả, rồi bấm **Tải ảnh**.
 
 Chỉ phải quét mỗi folder một lần. Tìm người tiếp theo trong cùng folder là ra
 ngay lập tức.
