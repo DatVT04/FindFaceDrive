@@ -55,6 +55,9 @@ export async function downloadAsZip(
   const used = new Set<string>()
   let done = 0
   let failed = 0
+  // Lỗi bị gom lại theo từng ảnh; không giữ lý do thì người dùng chỉ thấy
+  // "không tải được" mà không biết phải sửa gì.
+  let firstError: string | undefined
 
   await mapWithLimit(matches, 4, async (m) => {
     try {
@@ -66,6 +69,7 @@ export async function downloadAsZip(
       done++
     } catch (err) {
       failed++
+      firstError ??= err instanceof Error ? err.message : String(err)
       throw err
     } finally {
       onProgress(done + failed, matches.length)
@@ -73,7 +77,7 @@ export async function downloadAsZip(
   })
 
   if (done === 0) {
-    throw new Error('Không tải được ảnh nào trong số đã chọn.')
+    throw new Error(`Không tải được ảnh nào trong số đã chọn. Lý do: ${firstError}`)
   }
 
   const zipped = await new Promise<Uint8Array>((resolve, reject) => {
@@ -90,6 +94,8 @@ export async function downloadAsZip(
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 
   if (failed > 0) {
-    throw new Error(`Đã tải ${done} ảnh, ${failed} ảnh lỗi và không có trong file ZIP.`)
+    throw new Error(
+      `Đã tải ${done} ảnh, ${failed} ảnh lỗi và không có trong file ZIP. Lý do: ${firstError}`,
+    )
   }
 }

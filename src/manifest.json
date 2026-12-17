@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FindFaceDrive",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Tìm ảnh của một người trong folder Google Drive bằng khuôn mặt.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr22ycnR/UjN3UEHjzJafxGPUM6DMqzfi2cH3QWz72d+LhnLDoJ7xVTTG8LwQ/236oqWMURfIFaWEby/iZeoEpNEA58Q97+u63F+EuZ88ei74o+afbDeUl5MPUuFjlQtEuLz/hpvQ/RlbR0OnCFauZq72Jdel6mEnq/iihQCIrY3PuAPjNIsxcsPBc5lYQHs5oeFA8DR31O0SGrzqn/rsEYfRvXEVPkdXwkYHVMIqkRxp9IHclPjSKGHthuQZFp1Dd0OAMnqpHQmJbyNLrc+JsIraS1/RZ9v07cn7tgMcvz0zAuS64rL/ozbkr15CVM68rnZmZ5qebpaYnBjWUl1SiwIDAQAB",

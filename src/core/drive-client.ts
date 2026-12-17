@@ -323,13 +323,56 @@ export async function fetchImageBlob(
   throw new DriveError(0, `không tải được ${file.name} — ${problems.join('; ')}`)
 }
 
+/**
+ * Chủ thư mục có thể tắt quyền tải xuống với người chỉ được xem. Khi đó vẫn xem
+ * được ảnh nhỏ nhưng tải ảnh gốc thì bị 403, mà thông báo của Drive lúc ấy không
+ * nói rõ là vì sao. Hỏi thẳng Drive để báo đúng nguyên nhân.
+ */
+async function downloadBlocked(fileId: string, token: string): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `${API}/${fileId}?fields=capabilities(canDownload)&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    if (!res.ok) return false
+    const body = (await res.json()) as { capabilities?: { canDownload?: boolean } }
+    return body.capabilities?.canDownload === false
+  } catch {
+    return false
+  }
+}
+
 /** Ảnh gốc, chỉ gọi khi người dùng bấm tải xuống. */
-export function fetchOriginal(fileId: string, auth: DriveAuth): Promise<Blob> {
-  return call(auth, async (token) => {
-    const res = await fetch(originalMediaUrl(fileId), {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) throw await driveError(res)
-    return res.blob()
-  })
+export function fetchOriginal(
+  fileId: string,
+  auth: DriveAuth,
+  retryBaseMs = 1000,
+): Promise<Blob> {
+  return retryWithBackoff(
+    () =>
+      call(auth, async (token) => {
+        let res: Response
+        try {
+          res = await fetch(originalMediaUrl(fileId), {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        } catch (err) {
+          throw new DriveError(0, `mất kết nối tới Drive (${String(err)})`, true)
+        }
+        if (res.ok) return res.blob()
+
+        const err = await driveError(res)
+        if (res.status === 403 && !err.temporary && (await downloadBlocked(fileId, token))) {
+          throw new DriveError(
+            403,
+            'chủ thư mục đã tắt quyền tải xuống với người chỉ được xem. ' +
+              'Nhờ chủ thư mục bật lại quyền tải, hoặc cấp quyền chỉnh sửa cho email của bạn.',
+          )
+        }
+        throw err
+      }),
+    3,
+    retryBaseMs,
+    (err) => err instanceof DriveError && err.temporary,
+  )
 }
