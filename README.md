@@ -76,7 +76,7 @@ dụng ở đây là công cụ nội bộ do chính người gửi bạn tạo 
 1. Mở folder ảnh trên Google Drive
 2. Bấm nút xanh **🔍 Tìm ảnh khách** ở góc dưới bên phải
 3. Kéo thả 1–5 ảnh mẫu của **cùng một khách** vào panel. Folder chưa quét thì tool tự quét, kể cả các folder con, và ảnh của khách hiện dần ra *(chỉ lần đầu với mỗi folder — đóng panel giữa chừng cũng không sao, lần sau quét tiếp từ chỗ dở)*
-4. Kéo thanh **Độ chặt** để nới hoặc siết kết quả, chọn ảnh, bấm tải ZIP
+4. Kéo thanh **Độ chặt** để nới hoặc siết kết quả, chọn ảnh, bấm **Tải ảnh** rồi chọn thư mục lưu trên máy. Ảnh gốc được lưu giữ nguyên các thư mục con như trên Drive
 
 💡 Bấm nút **⛶** trên một ô ảnh để xem ảnh to, có khung khoanh đúng khuôn mặt đã
 khớp và ô phóng to riêng khuôn mặt đó. Dùng `←` `→` để lật ảnh, `Space` để
@@ -219,7 +219,7 @@ không phải bởi suy luận.
 
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
-| **1** | Quét folder, tìm theo ảnh mẫu, tải ZIP | ✅ Dùng được |
+| **1** | Quét folder, tìm theo ảnh mẫu, tải ảnh gốc về máy | ✅ Dùng được |
 | **2** | Tạo folder riêng cho khách trên Drive, trả link chia sẻ | ⬜ Chưa làm |
 | **3** | Lọc ẩn ảnh ngay trên giao diện Drive | ⬜ Chưa làm |
 

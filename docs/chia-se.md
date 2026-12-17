@@ -21,7 +21,7 @@ không đáng.
 npm run build && npm run package
 ```
 
-Được file `FindFaceDrive-v0.1.0.zip` (khoảng 21MB). Gửi kèm phần hướng dẫn bên
+Được file `FindFaceDrive.zip` (khoảng 21MB). Gửi kèm phần hướng dẫn bên
 dưới. Đừng gửi thư mục `keys/` — đó là khoá riêng của bạn.
 
 Người nhận **không cần** làm gì trong Google Cloud, không cần cài Node, không

@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { openCache, type PhotoCache } from '../src/core/cache'
 import type { PhotoRecord } from '../src/shared/types'
@@ -118,5 +118,53 @@ describe('PhotoCache theo cây thư mục', () => {
     await cache.put({ ...rec('a'), folderId: 'DAY1', folderIds: ['DAY1', 'GOC'] })
     await cache.clearFolder('GOC')
     expect(await cache.getByFolder('DAY1')).toEqual([])
+  })
+})
+
+describe('Chrome đóng ngang kho dữ liệu', () => {
+  /** Mở cache và giữ lại kết nối nó đang dùng, để test đóng ngang được. */
+  async function openWatched() {
+    globalThis.indexedDB = new IDBFactory()
+    const conns: IDBDatabase[] = []
+    const realOpen = indexedDB.open.bind(indexedDB)
+    indexedDB.open = (name: string, version?: number) => {
+      const req = realOpen(name, version)
+      req.addEventListener('success', () => conns.push(req.result))
+      return req
+    }
+    return { cache: await openCache(), conns }
+  }
+
+  it('tự mở lại rồi ghi tiếp, dữ liệu cũ vẫn còn', async () => {
+    const { cache, conns } = await openWatched()
+    await cache.put(rec('a'))
+
+    forceCloseDatabase(conns[0] as never)
+    await cache.put(rec('b'))
+
+    expect((await cache.getByFolder('F1')).map((r) => r.fileId).sort()).toEqual(['a', 'b'])
+    expect(conns).toHaveLength(2)
+  })
+
+  it('đóng đúng lúc đang thao tác thì làm lại thao tác đó', async () => {
+    const { cache, conns } = await openWatched()
+    await cache.put(rec('a'))
+
+    // Chrome đã đóng kết nối nhưng sự kiện close chưa kịp tới.
+    const dead = conns[0]!
+    dead.transaction = () => {
+      throw new DOMException('The database connection is closing.', 'InvalidStateError')
+    }
+    expect(await cache.get('a')).toBeDefined()
+    expect(conns).toHaveLength(2)
+  })
+
+  it('lỗi khác thì vẫn báo ra, không lặp lại vô ích', async () => {
+    const { cache, conns } = await openWatched()
+    conns[0]!.transaction = () => {
+      throw new DOMException('hỏng', 'DataError')
+    }
+    await expect(cache.get('a')).rejects.toThrow('hỏng')
+    expect(conns).toHaveLength(1)
   })
 })
