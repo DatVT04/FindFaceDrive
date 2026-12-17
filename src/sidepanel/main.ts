@@ -5,7 +5,7 @@ import type { PreviewData } from '../content/preview-overlay'
 import { buildQuery, rank, DEFAULT_THRESHOLD } from '../core/matcher'
 import { createScanQueue } from '../core/scan-queue'
 import { scanFolder, type ScanProgress } from '../core/scanner'
-import { downloadAsZip } from '../core/zip'
+import { downloadAsZip, safeSegment, saveToFolder } from '../core/zip'
 import { computeCoverage, explain, summarize } from './ui/coverage'
 import { createScanPanel } from './ui/scan-panel'
 import { createSamplePicker, cropFaceToDataUrl } from './ui/sample-picker'
@@ -408,19 +408,45 @@ async function handleDownload(selected: Match[]): Promise<void> {
   if (selected.length === 0) return showError('Chưa chọn ảnh nào.')
 
   clearError()
+  // Phải mở hộp chọn thư mục ngay trong cú bấm, trước mọi lệnh await: qua lúc
+  // đó Chrome không cho mở nữa.
+  const picking = pickFolder()
+  const label = folderId ? sessionOf(folderId).label : ''
+  const name = `${safeSegment(label) || 'FindFaceDrive'} - ${selected.length} ảnh`
+  const onProgress = (done: number, total: number) =>
+    resultsGrid.setDownloadLabel(`Đang tải ${done}/${total}...`)
+
   resultsGrid.setDownloading(true)
   try {
-    await downloadAsZip(
-      selected,
-      withToken,
-      `findfacedrive-${selected.length}-anh.zip`,
-      (done, total) => resultsGrid.setDownloadLabel(`Đang tải ${done}/${total}...`),
-    )
+    const root = await picking
+    if (root === 'cancelled') return resultsGrid.setDownloading(false)
+
+    if (root) await saveToFolder(selected, withToken, root, name, onProgress)
+    else await downloadAsZip(selected, withToken, name, onProgress)
+
+    resultsGrid.setDownloadLabel(root ? `Đã lưu vào thư mục "${name}"` : 'Đã tải xong')
+    setTimeout(() => resultsGrid.setDownloading(false), 4000)
   } catch (err) {
     showError(`Tải xuống: ${describe(err)}`)
-  } finally {
     resultsGrid.setDownloading(false)
   }
+}
+
+/** Hộp chọn thư mục của Chrome. null nghĩa là không dùng được, phải lùi về ZIP. */
+function pickFolder(): Promise<FileSystemDirectoryHandle | null | 'cancelled'> {
+  const w = window as Window & {
+    showDirectoryPicker?: (options: {
+      id?: string
+      mode?: 'read' | 'readwrite'
+      startIn?: string
+    }) => Promise<FileSystemDirectoryHandle>
+  }
+  if (!w.showDirectoryPicker) return Promise.resolve(null)
+  return w
+    .showDirectoryPicker({ id: 'findfacedrive', mode: 'readwrite', startIn: 'downloads' })
+    .catch((err: unknown) =>
+      err instanceof DOMException && err.name === 'AbortError' ? 'cancelled' : null,
+    )
 }
 
 // --- Theo dõi folder đang mở --------------------------------------------
