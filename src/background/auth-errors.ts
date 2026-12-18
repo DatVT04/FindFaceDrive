@@ -30,6 +30,18 @@ export function explainAuthError(raw: string, extensionId: string): string {
     return 'Bạn đã bấm huỷ ở màn hình đăng nhập. Bấm Quét folder lại và chọn Cho phép.'
   }
 
+  if (lower.includes('redirect_uri_mismatch')) {
+    return (
+      'Cấu hình Google cho Brave/Edge chưa khớp. Người quản lý cần vào ' +
+      'console.cloud.google.com/auth/clients, mở client loại Ứng dụng web và thêm ' +
+      `URI chuyển hướng https://${extensionId}.chromiumapp.org/`
+    )
+  }
+
+  if (lower.includes('authorization page could not be loaded')) {
+    return 'Không mở được trang đăng nhập Google. Kiểm tra mạng, tắt chặn quảng cáo cho accounts.google.com rồi thử lại.'
+  }
+
   if (lower.includes('network')) {
     return 'Không kết nối được tới Google. Kiểm tra mạng rồi thử lại.'
   }

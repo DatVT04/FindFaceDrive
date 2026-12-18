@@ -93,6 +93,26 @@ npm run build
 
 Quay lại `chrome://extensions`, bấm nút tải lại (↻) trên thẻ FindFaceDrive.
 
+## Bước 7 — Client cho Brave, Edge, Cốc Cốc (không bắt buộc)
+
+Client loại Chrome Extension ở Bước 5 chỉ đăng nhập được trên **Google Chrome**.
+Trên Brave, Edge hay Cốc Cốc, Google chặn nó với lỗi `400: invalid_request`.
+Muốn các trình duyệt đó dùng được thì tạo thêm một client nữa:
+
+1. Vào [Clients](https://console.cloud.google.com/auth/clients), bấm **Create client**.
+2. **Application type**: chọn **Web application**.
+3. **Authorized redirect URIs**: thêm `https://<ITEM_ID>.chromiumapp.org/`
+   (thay `<ITEM_ID>` bằng ID ở Bước 1, giữ dấu `/` cuối).
+4. Bấm **Create**, chép Client ID (không cần Client secret).
+5. Thêm một dòng vào `.env.local` rồi build lại:
+
+```
+OAUTH_WEB_CLIENT_ID=xxxxxxxx.apps.googleusercontent.com
+```
+
+Trên Google Chrome extension vẫn đăng nhập như cũ; client mới chỉ dùng khi chạy
+trên trình duyệt khác. Danh sách Test users dùng chung cho cả hai client.
+
 ## Kiểm tra
 
 Mở một folder ảnh trên Drive. Nút **🔍 Tìm ảnh khách** hiện ở góc dưới bên
@@ -107,6 +127,8 @@ cho phép truy cập Drive. Đồng ý là xong.
 | `bad client id` | Item ID không khớp, hoặc quên build lại | Kiểm tra ID ở `chrome://extensions`, chạy lại `npm run build` |
 | `CẢNH BÁO: chưa có OAUTH_CLIENT_ID` khi build | Thiếu file `.env.local` | Làm lại Bước 6 |
 | Không thấy nút trên Drive | Extension chưa nạp lại sau khi build | Bấm ↻ ở `chrome://extensions` rồi tải lại tab Drive |
+| `400: invalid_request` trên Brave/Edge/Cốc Cốc | Bản build chưa có client Ứng dụng web | Làm Bước 7 |
+| `redirect_uri_mismatch` | URI chuyển hướng ở Bước 7 sai ID hoặc thiếu `/` cuối | Sửa URI cho khớp `https://<ITEM_ID>.chromiumapp.org/` |
 | `Thiếu model. Chạy npm run models trước.` | Chưa tải model | Chạy `npm run models` |
 
 ## Về quyền truy cập

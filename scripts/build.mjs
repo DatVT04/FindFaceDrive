@@ -23,9 +23,16 @@ await mkdir(DIST, { recursive: true })
 
 // Client ID là bí mật của từng người dùng, đọc từ .env.local (đã gitignore).
 let clientId = 'CHUA_CAU_HINH'
+// Client loại "Ứng dụng web" cho Brave/Edge/Cốc Cốc. Không có thì bản build chỉ
+// đăng nhập được trên Google Chrome.
+let webClientId = ''
 if (await exists('.env.local')) {
   const env = await readFile('.env.local', 'utf8')
   clientId = env.match(/^OAUTH_CLIENT_ID=(.+)$/m)?.[1]?.trim() ?? clientId
+  webClientId = env.match(/^OAUTH_WEB_CLIENT_ID=(.+)$/m)?.[1]?.trim() ?? ''
+}
+if (!webClientId) {
+  console.warn('CẢNH BÁO: chưa có OAUTH_WEB_CLIENT_ID trong .env.local — bản này chỉ đăng nhập được trên Google Chrome.')
 }
 const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'))
 
@@ -60,6 +67,7 @@ const builds = [
     entryPoints: ['src/background/service-worker.ts'],
     outfile: `${DIST}/background/service-worker.js`,
     format: 'esm',
+    define: { __WEB_CLIENT_ID__: JSON.stringify(webClientId) },
   },
   {
     entryPoints: ['src/content/drive-inject.ts'],
